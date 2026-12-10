@@ -8,7 +8,8 @@ import type { DigestFacts } from './digest';
 /*  Client + structured-output helper                                          */
 /* -------------------------------------------------------------------------- */
 
-const client = config.ai.apiKey ? new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL }) : null;
+// 20s cap per attempt and no hidden SDK retries: a slow or overloaded provider falls back quickly instead of hanging the UI.
+const client = config.ai.apiKey ? new OpenAI({ apiKey: config.ai.apiKey, baseURL: config.ai.baseURL, timeout: 20_000, maxRetries: 0 }) : null;
 
 export const aiEnabled = client !== null;
 export type AiSource = 'ai' | 'fallback';

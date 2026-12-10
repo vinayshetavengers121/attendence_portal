@@ -17,6 +17,8 @@ export interface IUser {
   designation: string;
   dailyTargetMinutes: number;
   leaveBalance: ILeaveBalance;
+  /** false = deactivated: cannot sign in and is hidden from rosters, but history is kept. */
+  isActive: boolean;
 }
 
 const schema = new Schema<IUser>(
@@ -28,6 +30,7 @@ const schema = new Schema<IUser>(
     department: { type: String, default: '' },
     designation: { type: String, default: '' },
     dailyTargetMinutes: { type: Number, default: 480 },
+    isActive: { type: Boolean, default: true },
     leaveBalance: {
       casual: { type: Number, default: 10 },
       sick: { type: Number, default: 8 },

@@ -45,6 +45,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     }
     const user = await User.findById(payload.sub);
     if (!user) throw new HttpError(401, 'Account no longer exists');
+    if (user.isActive === false) throw new HttpError(401, 'Your account has been deactivated.');
     req.user = user; // role is read from the DB, not the token, so demotions take effect immediately
     next();
   } catch (err) {
@@ -65,6 +66,7 @@ export const publicUser = (u: HydratedDocument<IUser>) => ({
   department: u.department,
   designation: u.designation,
   dailyTargetMinutes: u.dailyTargetMinutes,
+  isActive: u.isActive !== false,
   leaveBalance: {
     casual: u.leaveBalance.casual,
     sick: u.leaveBalance.sick,

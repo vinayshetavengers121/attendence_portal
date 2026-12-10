@@ -10,9 +10,13 @@ import { getSchedule, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, dow, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
 import { balanceKey, countWorkingDays, leaveDto } from './leaves';
+import usersRouter from './users';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
+
+/* ------------------------------ User management ----------------------------- */
+router.use('/users', usersRouter);
 
 /* ------------------------------ Live attendance ----------------------------- */
 
@@ -22,7 +26,7 @@ router.get(
     const date = req.query.date ? zDate.parse(String(req.query.date)) : todayStr();
     const today = todayStr();
     const now = new Date();
-    const employees = await User.find({ role: 'employee' }).sort({ name: 1 }).lean();
+    const employees = await User.find({ role: 'employee', isActive: { $ne: false } }).sort({ name: 1 }).lean();
     const [schedule, records, leaves, logs] = await Promise.all([
       getSchedule(date),
       Attendance.find({ date }).lean(),

@@ -31,7 +31,7 @@ const CAP = 60;
 /** Deterministically gathers everything the digest needs. The AI only phrases it; it never computes it. */
 export async function buildDigestFacts(startDate: string, endDate: string): Promise<DigestFacts> {
   const today = todayStr();
-  const employees = await User.find({ role: 'employee' }).sort({ name: 1 }).lean();
+    const employees = await User.find({ role: 'employee', isActive: { $ne: false } }).sort({ name: 1 }).lean();
   const ids = employees.map((e) => e._id);
   const [schedule, records, logs, leaves, pending] = await Promise.all([
     getScheduleMap(startDate, endDate),

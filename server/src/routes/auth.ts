@@ -26,6 +26,7 @@ router.post(
     const user = await User.findOne({ email: email.toLowerCase() });
     const ok = user ? await bcrypt.compare(password, user.passwordHash) : false;
     if (!user || !ok) throw new HttpError(401, 'Invalid email or password');
+    if (user.isActive === false) throw new HttpError(403, 'Your account has been deactivated. Please contact an administrator.');
     const token = signToken(user);
     res.cookie(COOKIE_NAME, token, cookieOptions).json({ token, user: publicUser(user) });
   }),
