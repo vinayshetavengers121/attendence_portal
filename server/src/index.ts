@@ -2,12 +2,16 @@ import mongoose from 'mongoose';
 import { createApp } from './app';
 import { config } from './config';
 import { aiEnabled } from './services/ai';
+import { ensureOrgDefaults } from './services/orgDefaults';
 
 async function main() {
   await mongoose.connect(config.mongoUri);
   console.log(`[db] connected: ${mongoose.connection.name}`);
   // Make sure unique indexes exist before serving traffic (they prevent duplicate check-ins).
   await mongoose.syncIndexes();
+
+  // First run only: create Avenger's + Marga with starter departments and job titles.
+  if (await ensureOrgDefaults()) console.log('[org] created default companies, departments and job titles');
 
   createApp().listen(config.port, () => {
     console.log(`[api] http://localhost:${config.port}  tz=${config.companyTz}  ai=${aiEnabled ? config.ai.model : 'offline fallback'}`);

@@ -8,3 +8,5 @@ export { DailyTaskLog } from './DailyTaskLog';
 export type { ITask, TaskStatus } from './DailyTaskLog';
 export { LeaveRequest } from './LeaveRequest';
 export type { LeaveType, LeaveStatus } from './LeaveRequest';
+export { Company, Department, JobTitle } from './Organization';
+export type { ICompany, IDepartment, IJobTitle } from './Organization';

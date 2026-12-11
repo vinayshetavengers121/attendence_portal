@@ -11,12 +11,16 @@ import { dateRange, daysBetween, dow, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
 import { balanceKey, countWorkingDays, leaveDto } from './leaves';
 import usersRouter from './users';
+import organizationRouter from './organization';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
 
 /* ------------------------------ User management ----------------------------- */
 router.use('/users', usersRouter);
+
+/* --------------------- Companies, departments, job titles -------------------- */
+router.use('/org', organizationRouter);
 
 /* ------------------------------ Live attendance ----------------------------- */
 
