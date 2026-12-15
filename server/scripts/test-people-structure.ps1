@@ -69,6 +69,20 @@ Check 'a reporting loop is rejected (400)' ($r.Status -eq 400)
 $r = Call 'PATCH' "/admin/users/$($dev.id)" $admin @{ reportsTo = '000000000000000000000000' }
 Check 'an unknown manager is rejected (404)' ($r.Status -eq 404)
 
+# A boss must be in the same company, unless they are a group leader (CEO / executive).
+$r = Call 'POST' '/admin/users' $admin @{ name = 'Bad Six'; email = "test.bad6.$stamp@company.com"; password = $pw; companyId = $marga.id; reportsTo = $boss.id }
+Check 'a boss from another company is rejected (400)' ($r.Status -eq 400)
+$r = Call 'POST' '/admin/users' $admin @{ name = "Test CEO $stamp"; email = "test.ceo.$stamp@company.com"; password = $pw; companyId = $avengers.id; accessLevel = 'group_head' }
+$ceo = $r.Json.user
+$r = Call 'POST' '/admin/users' $admin @{ name = "Test Editor $stamp"; email = "test.editor.$stamp@company.com"; password = $pw; companyId = $marga.id; reportsTo = $ceo.id }
+Check 'anyone may report to the CEO, even from another company (201)' (($r.Status -eq 201) -and ($r.Json.user.reportsTo -eq $ceo.id))
+$editor = $r.Json.user
+$r = Call 'PATCH' "/admin/users/$($dev.id)" $admin @{ companyId = $marga.id; departmentId = $null }
+Check 'moving someone to another company while keeping their old boss is rejected (400)' ($r.Status -eq 400)
+# Tidy up so the test CEO does not appear in real boss lists.
+$null = Call 'PATCH' "/admin/users/$($editor.id)" $admin @{ isActive = $false }
+$null = Call 'PATCH' "/admin/users/$($ceo.id)" $admin @{ isActive = $false }
+
 # Changing things.
 $r = Call 'PATCH' "/admin/users/$($dev.id)" $admin @{ accessLevel = 'team_lead' }
 Check 'change an access level (200)' (($r.Status -eq 200) -and ($r.Json.user.accessLevel -eq 'team_lead'))
