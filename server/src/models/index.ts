@@ -10,3 +10,7 @@ export { LeaveRequest } from './LeaveRequest';
 export type { LeaveType, LeaveStatus } from './LeaveRequest';
 export { Company, Department, JobTitle } from './Organization';
 export type { ICompany, IDepartment, IJobTitle } from './Organization';
+export { LeaveTypeSetting } from './LeaveTypeSetting';
+export type { ILeaveTypeSetting } from './LeaveTypeSetting';
+export { Holiday } from './Holiday';
+export type { IHoliday, HolidayType } from './Holiday';

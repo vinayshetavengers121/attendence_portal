@@ -20,7 +20,7 @@ router.get(
     const user = req.user!;
     const date = todayStr();
     const [schedule, rec, leaves, tasksDone] = await Promise.all([
-      getSchedule(date),
+      getSchedule(date, user.companyId),
       Attendance.findOne({ userId: user._id, date }).lean(),
       approvedLeaves(date, date, [user._id]),
       hasTasks(user._id, date),
@@ -46,7 +46,7 @@ router.post(
   asyncHandler(async (req, res) => {
     const user = req.user!;
     const date = todayStr();
-    const schedule = await getSchedule(date);
+    const schedule = await getSchedule(date, user.companyId);
     if (!schedule.isWorkingDay) {
       const what = schedule.dayCategory === 'holiday' ? `a holiday${schedule.label ? ` (${schedule.label})` : ''}` : 'a weekly off';
       throw new HttpError(400, `Today is ${what}. Check-in is only available on working days.`);
@@ -113,7 +113,7 @@ router.get(
     const end = addDays(start, 5);
     const dates = dateRange(start, end);
     const [schedule, records, leaves] = await Promise.all([
-      getScheduleMap(start, end),
+      getScheduleMap(start, end, user.companyId),
       Attendance.find({ userId: user._id, date: { $gte: start, $lte: end } }).lean(),
       approvedLeaves(start, end, [user._id]),
     ]);

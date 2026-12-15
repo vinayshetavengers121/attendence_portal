@@ -1,5 +1,8 @@
 export type Role = 'employee' | 'admin';
 
+/** What a person can see and approve. Separate from their job title. */
+export type AccessLevel = 'employee' | 'team_lead' | 'manager' | 'executive' | 'group_head' | 'hr';
+
 export interface LeaveBalance {
   casual: number;
   sick: number;
@@ -13,8 +16,46 @@ export interface User {
   role: Role;
   department: string;
   designation: string;
+  companyId: string | null;
+  departmentId: string | null;
+  jobTitleId: string | null;
+  reportsTo: string | null;
+  accessLevel: AccessLevel;
+  isActive: boolean;
   dailyTargetMinutes: number;
   leaveBalance: LeaveBalance;
+}
+
+export interface AdminUser extends User {
+  createdAt: string | null;
+}
+
+export interface Company {
+  id: string;
+  name: string;
+  code: string;
+  parentId: string | null;
+  isActive: boolean;
+}
+
+export interface Department {
+  id: string;
+  companyId: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface JobTitle {
+  id: string;
+  departmentId: string;
+  name: string;
+  isActive: boolean;
+}
+
+export interface OrgResponse {
+  companies: Company[];
+  departments: Department[];
+  jobTitles: JobTitle[];
 }
 
 export type DayStatus =

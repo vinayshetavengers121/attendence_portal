@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { createApp } from './app';
 import { config } from './config';
 import { aiEnabled } from './services/ai';
+import { ensureLeaveTypeDefaults } from './services/leaveTypeDefaults';
 import { ensureOrgDefaults } from './services/orgDefaults';
 
 async function main() {
@@ -12,6 +13,9 @@ async function main() {
 
   // First run only: create Avenger's + Marga with starter departments and job titles.
   if (await ensureOrgDefaults()) console.log('[org] created default companies, departments and job titles');
+
+  // First run only: create the starting leave types (casual, sick, earned).
+  if (await ensureLeaveTypeDefaults()) console.log('[leave] created default leave types');
 
   createApp().listen(config.port, () => {
     console.log(`[api] http://localhost:${config.port}  tz=${config.companyTz}  ai=${aiEnabled ? config.ai.model : 'offline fallback'}`);

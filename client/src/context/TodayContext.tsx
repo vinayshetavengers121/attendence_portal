@@ -20,7 +20,7 @@ export function TodayProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const r = await api<TodayResponse>('/attendance/today');
-      setSkew(Date.parse(r.serverNow) - Date.now());
+      setSkew(Date.parse(r.serverTime) - Date.now());
       setToday(r);
     } catch {
       /* header pill is non-critical */

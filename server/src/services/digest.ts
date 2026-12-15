@@ -31,7 +31,7 @@ const CAP = 60;
 /** Deterministically gathers everything the digest needs. The AI only phrases it; it never computes it. */
 export async function buildDigestFacts(startDate: string, endDate: string): Promise<DigestFacts> {
   const today = todayStr();
-    const employees = await User.find({ role: 'employee', isActive: { $ne: false } }).sort({ name: 1 }).lean();
+  const employees = await User.find({ role: 'employee', isActive: { $ne: false } }).sort({ name: 1 }).lean();
   const ids = employees.map((e) => e._id);
   const [schedule, records, logs, leaves, pending] = await Promise.all([
     getScheduleMap(startDate, endDate),
@@ -40,6 +40,13 @@ export async function buildDigestFacts(startDate: string, endDate: string): Prom
     approvedLeaves(startDate, endDate, ids),
     LeaveRequest.find({ status: 'pending', startDate: { $lte: endDate }, endDate: { $gte: startDate } }).lean(),
   ]);
+
+  // Each company has its own holidays, so every person is judged against their own company's calendar.
+  const companyKeys = [...new Set(employees.map((e) => (e.companyId ? String(e.companyId) : '')).filter(Boolean))];
+  const companySchedules = new Map(
+    await Promise.all(companyKeys.map(async (key) => [key, await getScheduleMap(startDate, endDate, key)] as const)),
+  );
+  const scheduleFor = (companyId?: unknown) => (companyId ? companySchedules.get(String(companyId)) ?? schedule : schedule);
 
   const dates = dateRange(startDate, endDate);
   const workingDays = dates.filter((d) => schedule(d).isWorkingDay);
@@ -56,9 +63,10 @@ export async function buildDigestFacts(startDate: string, endDate: string): Prom
   const a = facts.attendance;
 
   for (const e of employees) {
+    const mySchedule = scheduleFor(e.companyId);
     for (const date of workingDays) {
       const rec = recordKey.get(`${e._id}|${date}`);
-      const status = deriveStatus({ date, today, schedule: schedule(date), attendance: rec, leave: leaveOn(leaves, e._id, date) });
+      const status = deriveStatus({ date, today, schedule: mySchedule(date), attendance: rec, leave: leaveOn(leaves, e._id, date) });
       if (status === 'present' || status === 'short_hours') a.presentDays++;
       if (status === 'short_hours') a.shortHours.push({ name: e.name, date, hours: Math.round(((rec?.totalMinutes ?? 0) / 60) * 10) / 10 });
       if (status === 'absent') a.absences.push({ name: e.name, date });

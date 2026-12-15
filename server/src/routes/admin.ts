@@ -9,9 +9,11 @@ import { buildDigestFacts } from '../services/digest';
 import { getSchedule, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, dow, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
+import holidaysRouter from './holidays';
 import { balanceKey, countWorkingDays, leaveDto } from './leaves';
-import usersRouter from './users';
+import leaveTypesRouter from './leaveTypes';
 import organizationRouter from './organization';
+import usersRouter from './users';
 
 const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -21,6 +23,12 @@ router.use('/users', usersRouter);
 
 /* --------------------- Companies, departments, job titles -------------------- */
 router.use('/org', organizationRouter);
+
+/* --------------------------------- Leave types -------------------------------- */
+router.use('/leave-types', leaveTypesRouter);
+
+/* ---------------------------------- Holidays ---------------------------------- */
+router.use('/holidays', holidaysRouter);
 
 /* ------------------------------ Live attendance ----------------------------- */
 
@@ -40,10 +48,15 @@ router.get(
     const recByUser = new Map(records.map((r) => [String(r.userId), r]));
     const logged = new Set(logs.map((l) => String(l.userId)));
 
+    // Each company has its own holidays, so every person is judged against their own company's calendar.
+    const companyKeys = [...new Set(employees.map((e) => (e.companyId ? String(e.companyId) : '')).filter(Boolean))];
+    const companySchedules = new Map(await Promise.all(companyKeys.map(async (key) => [key, await getSchedule(date, key)] as const)));
+
     const rows = employees.map((e) => {
       const rec = recByUser.get(String(e._id));
       const leave = leaveOn(leaves, e._id, date);
-      const status = deriveStatus({ date, today, schedule, attendance: rec, leave });
+      const mySchedule = e.companyId ? companySchedules.get(String(e.companyId)) ?? schedule : schedule;
+      const status = deriveStatus({ date, today, schedule: mySchedule, attendance: rec, leave });
       return {
         userId: String(e._id),
         name: e.name,
@@ -78,14 +91,20 @@ router.get(
 
 /* --------------------------------- Calendar --------------------------------- */
 
+/** Optional ?companyId=... shows that company's calendar (its holidays plus the all-company ones). */
 router.get(
   '/calendar',
   asyncHandler(async (req, res) => {
     const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Expected YYYY-MM').parse(req.query.month);
+    const companyId = z
+      .string()
+      .refine((v) => isValidObjectId(v), 'Invalid company id')
+      .optional()
+      .parse(req.query.companyId || undefined);
     const [y, m] = month.split('-').map(Number);
     const start = `${month}-01`;
     const end = `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
-    const schedule = await getScheduleMap(start, end);
+    const schedule = await getScheduleMap(start, end, companyId);
     res.json({
       month,
       days: dateRange(start, end).map((date) => ({ ...schedule(date), dow: dow(date) })),
@@ -194,8 +213,10 @@ router.patch(
       }
 
       // Sync with attendance: mark working days in the range as On Leave (half days still expect a shorter shift).
+      // "Working days" follow the calendar of the employee's own company.
       if (leave.leaveType !== 'half_day') {
-        const schedule = await getScheduleMap(leave.startDate, leave.endDate);
+        const owner = await User.findById(leave.userId, { companyId: 1 }).lean();
+        const schedule = await getScheduleMap(leave.startDate, leave.endDate, owner?.companyId);
         const days = dateRange(leave.startDate, leave.endDate).filter((d) => schedule(d).isWorkingDay);
         if (days.length) {
           await Attendance.bulkWrite(

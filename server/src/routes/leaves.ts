@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { LeaveRequest, LeaveType } from '../models';
-import { getScheduleMap } from '../services/schedule';
+import { CompanyScope, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
 
@@ -34,8 +34,8 @@ export const leaveDto = (l: {
 });
 
 /** Working days (per the company calendar, incl. Working Saturdays and holidays) inside a range. */
-export async function countWorkingDays(start: string, end: string): Promise<number> {
-  const schedule = await getScheduleMap(start, end);
+export async function countWorkingDays(start: string, end: string, companyId?: CompanyScope): Promise<number> {
+  const schedule = await getScheduleMap(start, end, companyId);
   return dateRange(start, end).filter((d) => schedule(d).isWorkingDay).length;
 }
 
@@ -68,7 +68,7 @@ router.post(
     const user = req.user!;
     const input = applySchema.parse(req.body);
 
-    const workingDays = await countWorkingDays(input.startDate, input.endDate);
+    const workingDays = await countWorkingDays(input.startDate, input.endDate, user.companyId);
     if (workingDays === 0) throw new HttpError(400, 'The selected dates contain no working days.');
     const totalDays = input.leaveType === 'half_day' ? 0.5 : workingDays;
 

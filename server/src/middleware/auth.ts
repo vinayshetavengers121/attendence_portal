@@ -65,6 +65,11 @@ export const publicUser = (u: HydratedDocument<IUser>) => ({
   role: u.role,
   department: u.department,
   designation: u.designation,
+  companyId: u.companyId ? String(u.companyId) : null,
+  departmentId: u.departmentId ? String(u.departmentId) : null,
+  jobTitleId: u.jobTitleId ? String(u.jobTitleId) : null,
+  reportsTo: u.reportsTo ? String(u.reportsTo) : null,
+  accessLevel: u.accessLevel ?? 'employee',
   dailyTargetMinutes: u.dailyTargetMinutes,
   isActive: u.isActive !== false,
   leaveBalance: {
