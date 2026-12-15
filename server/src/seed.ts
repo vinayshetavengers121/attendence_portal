@@ -63,7 +63,13 @@ const NOTES = [
 async function main() {
   await mongoose.connect(config.mongoUri);
   console.log(`[seed] connected to ${mongoose.connection.name}; clearing existing data…`);
-  await Promise.all([User, WorkSchedule, Attendance, DailyTaskLog, LeaveRequest].map((m) => m.deleteMany({})));
+  await Promise.all([
+    User.deleteMany({}),
+    WorkSchedule.deleteMany({}),
+    Attendance.deleteMany({}),
+    DailyTaskLog.deleteMany({}),
+    LeaveRequest.deleteMany({}),
+  ]);
 
   const hash = (p: string) => bcrypt.hash(p, 10);
   const [adminHash, userHash] = await Promise.all([hash('Admin@123'), hash('User@123')]);

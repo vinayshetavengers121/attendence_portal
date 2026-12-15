@@ -69,7 +69,7 @@ async function createsLoop(userId: string, managerId: string): Promise<boolean> 
   while (current) {
     if (current === userId || seen.has(current)) return true;
     seen.add(current);
-    const boss = await User.findById(current, { reportsTo: 1 }).lean();
+    const boss: { reportsTo?: Types.ObjectId | null } | null = await User.findById(current, { reportsTo: 1 }).lean();
     current = boss?.reportsTo ? String(boss.reportsTo) : null;
   }
   return false;
