@@ -46,9 +46,10 @@ $wed = $d.ToString('yyyy-MM-dd', $culture)
 $thu = $d.AddDays(1).ToString('yyyy-MM-dd', $culture)
 $stamp = Get-Date -Format 'HHmmss'
 
-# Alex has no company; Sara joins Marga.
-$r1 = Call 'PATCH' "/admin/users/$alexId" $admin @{ companyId = $null }
-$r2 = Call 'PATCH' "/admin/users/$saraId" $admin @{ companyId = $marga.id }
+# Alex ends up with no company, department, job title or boss; Sara joins Marga with no boss.
+# (A department needs a company, and a boss must be in the same company, so these are cleared together.)
+$r1 = Call 'PATCH' "/admin/users/$alexId" $admin @{ companyId = $null; departmentId = $null; jobTitleId = $null; reportsTo = $null }
+$r2 = Call 'PATCH' "/admin/users/$saraId" $admin @{ companyId = $marga.id; departmentId = $null; jobTitleId = $null; reportsTo = $null }
 Check 'Alex has no company and Sara is set to Marga (200)' (($r1.Status -eq 200) -and ($r2.Status -eq 200) -and ($r2.Json.user.companyId -eq $marga.id))
 
 $r = Call 'POST' '/admin/holidays' $admin @{ date = $wed; name = "Marga Day $stamp"; type = 'company'; companyId = $marga.id }
@@ -95,9 +96,9 @@ Check 'after deactivating the holiday, Sara''s Wednesday is a working day again'
 $t = Call 'GET' '/attendance/today' $sara
 Check 'Sara''s normal "today" screen still works (200)' ($t.Status -eq 200)
 
-# Clean up: deactivate the other holiday and put Sara back as she was.
+# Clean up: deactivate the other holiday and put Sara back with no company and no boss.
 $null = Call 'PATCH' "/admin/holidays/$allHolidayId" $admin @{ isActive = $false }
-$r = Call 'PATCH' "/admin/users/$saraId" $admin @{ companyId = $null }
+$r = Call 'PATCH' "/admin/users/$saraId" $admin @{ companyId = $null; departmentId = $null; jobTitleId = $null; reportsTo = $null }
 Check 'Sara is put back with no company (200)' (($r.Status -eq 200) -and ($null -eq $r.Json.user.companyId))
 
 Write-Host ''
