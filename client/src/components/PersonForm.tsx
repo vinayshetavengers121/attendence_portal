@@ -16,6 +16,13 @@ export const ACCESS_LABEL: Record<AccessLevel, string> = {
   hr: 'HR',
 };
 
+/** Leaders who sit above both companies, so anyone in the group may report to them. */
+const GROUP_LEVELS: AccessLevel[] = ['group_head', 'executive'];
+
+function canBeBossFor(boss: AdminUser, companyId: string) {
+  return !companyId || boss.companyId === companyId || GROUP_LEVELS.includes(boss.accessLevel);
+}
+
 interface Props {
   open: boolean;
   /** null = add a new person, otherwise edit this person. */
@@ -58,7 +65,10 @@ export default function PersonForm({ open, person, org, users, onClose, onSaved 
   const companies = org.companies.filter((c) => c.isActive || c.id === companyId);
   const departments = org.departments.filter((d) => d.companyId === companyId && (d.isActive || d.id === departmentId));
   const jobTitles = org.jobTitles.filter((t) => t.departmentId === departmentId && (t.isActive || t.id === jobTitleId));
-  const bosses = users.filter((u) => u.isActive && u.id !== person?.id);
+  // Bosses come from the same company, plus group-level leaders. The current boss stays visible so a wrong one can be spotted and changed.
+  const bosses = users.filter((u) => u.id !== person?.id && ((u.isActive && canBeBossFor(u, companyId)) || u.id === reportsTo));
+  const currentBoss = users.find((u) => u.id === reportsTo);
+  const bossIsInvalid = !!currentBoss && (!currentBoss.isActive || !canBeBossFor(currentBoss, companyId));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -118,9 +128,11 @@ export default function PersonForm({ open, person, org, users, onClose, onSaved 
             className={inputCls}
             value={companyId}
             onChange={(e) => {
-              setCompanyId(e.target.value);
+              const next = e.target.value;
+              setCompanyId(next);
               setDepartmentId('');
               setJobTitleId('');
+              if (currentBoss && !canBeBossFor(currentBoss, next)) setReportsTo('');
             }}
           >
             <option value="">No company</option>
@@ -162,16 +174,34 @@ export default function PersonForm({ open, person, org, users, onClose, onSaved 
           </select>
         </Field>
 
-        <Field label="Reports to" hint="Leave requests go to this person first.">
+        <Field
+          label="Reports to"
+          hint={
+            companyId
+              ? 'Shows people in the same company, plus the CEO and executives. Leave requests go to this person first.'
+              : 'Leave requests go to this person first. Choose a company to narrow this list.'
+          }
+        >
           <select className={inputCls} value={reportsTo} onChange={(e) => setReportsTo(e.target.value)}>
             <option value="">Nobody</option>
-            {bosses.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name} — {u.designation || ACCESS_LABEL[u.accessLevel]}
-              </option>
-            ))}
+            {bosses.map((u) => {
+              const wrong = u.id === reportsTo && bossIsInvalid;
+              const group = GROUP_LEVELS.includes(u.accessLevel) && u.companyId !== companyId;
+              return (
+                <option key={u.id} value={u.id}>
+                  {`${u.name} — ${u.designation || ACCESS_LABEL[u.accessLevel]}${group ? ' (group leader)' : ''}${wrong ? ' (not allowed, please change)' : ''}`}
+                </option>
+              );
+            })}
           </select>
         </Field>
+        {bossIsInvalid && (
+          <p className="-mt-2 text-xs text-amber-700">
+            {currentBoss?.isActive
+              ? `${currentBoss.name} works in a different company. Choose someone from the same company, or Nobody.`
+              : `${currentBoss?.name} is deactivated. Choose a new boss, or Nobody.`}
+          </p>
+        )}
 
         <Field label="Access level" hint="What this person can see and approve.">
           <select className={inputCls} value={accessLevel} onChange={(e) => setAccessLevel(e.target.value as AccessLevel)}>

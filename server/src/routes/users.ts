@@ -60,7 +60,10 @@ const oid = (v: string | null | undefined) => (v ? new Types.ObjectId(v) : v);
 
 type OrgKey = 'companyId' | 'departmentId' | 'jobTitleId';
 type OrgInput = { companyId?: string | null; departmentId?: string | null; jobTitleId?: string | null; reportsTo?: string | null };
-type OrgCurrent = { companyId?: unknown; departmentId?: unknown; jobTitleId?: unknown };
+type OrgCurrent = { companyId?: unknown; departmentId?: unknown; jobTitleId?: unknown; reportsTo?: unknown };
+
+/** Leaders who sit above both companies, so anyone in the group may report to them. */
+const GROUP_LEVELS = new Set(['group_head', 'executive']);
 
 /** True if making `managerId` the boss of `userId` would create a loop (A reports to B reports to A). */
 async function createsLoop(userId: string, managerId: string): Promise<boolean> {
@@ -69,7 +72,7 @@ async function createsLoop(userId: string, managerId: string): Promise<boolean> 
   while (current) {
     if (current === userId || seen.has(current)) return true;
     seen.add(current);
-    const boss = await User.findById(current, { reportsTo: 1 }).lean();
+    const boss: { reportsTo?: Types.ObjectId | null } | null = await User.findById(current, { reportsTo: 1 }).lean();
     current = boss?.reportsTo ? String(boss.reportsTo) : null;
   }
   return false;
@@ -128,6 +131,16 @@ async function resolveOrg(input: OrgInput, current: OrgCurrent | null, selfId: s
     if (!boss) throw new HttpError(404, 'Manager not found');
     if (boss.isActive === false) throw new HttpError(400, 'The chosen manager is deactivated');
     if (selfId && (await createsLoop(selfId, input.reportsTo))) throw new HttpError(400, 'This would create a reporting loop');
+  }
+
+  // The boss must work in the same company, unless they are a group-level leader (CEO / executive).
+  // Also checked when only the company changes, so an existing boss cannot end up in the wrong company.
+  const bossId = input.reportsTo !== undefined ? input.reportsTo : current?.reportsTo ? String(current.reportsTo) : null;
+  if (companyId && bossId) {
+    const boss = await User.findById(bossId, { companyId: 1, accessLevel: 1, name: 1 });
+    if (boss && !GROUP_LEVELS.has(boss.accessLevel) && String(boss.companyId ?? '') !== companyId) {
+      throw new HttpError(400, `${boss.name} works in a different company. Choose a boss from the same company, or a CEO / executive.`);
+    }
   }
 
   return names;
