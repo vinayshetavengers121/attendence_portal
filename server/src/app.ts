@@ -9,6 +9,7 @@ import attendanceRoutes from './routes/attendance';
 import authRoutes from './routes/auth';
 import leaveRoutes from './routes/leaves';
 import taskRoutes from './routes/tasks';
+import teamRoutes from './routes/team';
 import { aiEnabled } from './services/ai';
 
 export function createApp() {
@@ -24,6 +25,7 @@ export function createApp() {
   app.use('/api/tasks', taskRoutes);
   app.use('/api/leaves', leaveRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api/team', teamRoutes);
 
   app.use(notFound);
   app.use(errorHandler);
