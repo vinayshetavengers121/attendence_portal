@@ -34,7 +34,7 @@ router.get(
       status,
       schedule,
       attendance: rec ? attendanceDto(date, status, rec) : null,
-      leave: leave ? { leaveType: leave.leaveType, startDate: leave.startDate, endDate: leave.endDate } : null,
+            leave: leave ? { leaveType: leave.leaveType, isHalfDay: leave.isHalfDay === true, startDate: leave.startDate, endDate: leave.endDate } : null,
       targetMinutes: targetFor(user.dailyTargetMinutes, leave),
       hasTaskLog: tasksDone,
     });
@@ -52,7 +52,7 @@ router.post(
       throw new HttpError(400, `Today is ${what}. Check-in is only available on working days.`);
     }
     const leave = leaveOn(await approvedLeaves(date, date, [user._id]), user._id, date);
-    if (leave && leave.leaveType !== 'half_day') throw new HttpError(409, 'You are on approved leave today.');
+        if (leave && !leave.isHalfDay) throw new HttpError(409, 'You are on approved leave today.');
 
     const existing = await Attendance.findOne({ userId: user._id, date });
     if (existing?.checkInTime) throw new HttpError(409, 'You have already checked in today.');

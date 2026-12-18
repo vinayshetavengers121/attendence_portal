@@ -15,6 +15,7 @@ export interface LeaveSpan {
   leaveType: LeaveType;
   startDate: string;
   endDate: string;
+    isHalfDay?: boolean;
 }
 
 export async function approvedLeaves(start: string, end: string, userIds?: Types.ObjectId[]): Promise<LeaveSpan[]> {
@@ -50,7 +51,7 @@ export function deriveStatus(args: {
     return attendance.status;
   }
   if (!schedule.isWorkingDay) return schedule.dayCategory === 'holiday' ? 'holiday' : 'weekend_off';
-  if (leave && leave.leaveType !== 'half_day') return 'on_leave';
+    if (leave && !leave.isHalfDay) return 'on_leave';
   if (date > today) return 'upcoming';
   if (date === today) return 'not_checked_in';
   return 'absent';
@@ -58,7 +59,7 @@ export function deriveStatus(args: {
 
 /** Half-day leave halves the expected hours for that day. */
 export const targetFor = (dailyTargetMinutes: number, leave?: LeaveSpan): number =>
-  leave?.leaveType === 'half_day' ? Math.round(dailyTargetMinutes / 2) : dailyTargetMinutes;
+  leave?.isHalfDay ?Math.round(dailyTargetMinutes / 2) : dailyTargetMinutes;
 
 export const elapsedMinutes = (checkIn: Date, now = new Date()): number =>
   Math.max(0, Math.floor((now.getTime() - checkIn.getTime()) / 60_000));

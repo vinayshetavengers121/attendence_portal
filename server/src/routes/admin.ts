@@ -6,11 +6,12 @@ import { Attendance, DailyTaskLog, LeaveRequest, User, WorkSchedule } from '../m
 import { generateDigest } from '../services/ai';
 import { approvedLeaves, attendanceDto, deriveStatus, elapsedMinutes, leaveOn, targetFor } from '../services/attendance';
 import { buildDigestFacts } from '../services/digest';
+import { TypeBalance, getBalanceForType, getBalances, legacyBalance } from '../services/leave';
 import { getSchedule, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, dow, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
 import holidaysRouter from './holidays';
-import { balanceKey, countWorkingDays, leaveDto } from './leaves';
+import { countWorkingDays, leaveDto } from './leaves';
 import leaveTypesRouter from './leaveTypes';
 import organizationRouter from './organization';
 import usersRouter from './users';
@@ -160,26 +161,32 @@ router.get(
   asyncHandler(async (req, res) => {
     const status = z.enum(['pending', 'approved', 'rejected']).optional().parse(req.query.status || undefined);
     const requests = await LeaveRequest.find(status ? { status } : {})
-      .populate<{ userId: { _id: unknown; name: string; email: string; department: string; leaveBalance: { casual: number; sick: number; earned: number } } | null }>(
-        'userId',
-        'name email department leaveBalance',
-      )
+      .populate<{ userId: { _id: unknown; name: string; email: string; department: string } | null }>('userId', 'name email department')
       .sort({ status: 1, startDate: -1 })
       .lean();
-    res.json({
-      requests: requests.map((r) => ({
-        ...leaveDto(r),
-        employee: r.userId
-          ? {
-              id: String(r.userId._id),
-              name: r.userId.name,
-              email: r.userId.email,
-              department: r.userId.department,
-              balance: r.userId.leaveBalance,
-            }
-          : null,
-      })),
-    });
+
+    // Balances come from the leave types. Worked out once per person and year.
+    const cache = new Map<string, TypeBalance[]>();
+    const balancesFor = async (userId: string, year: number) => {
+      const key = `${userId}:${year}`;
+      if (!cache.has(key)) cache.set(key, await getBalances(userId, year));
+      return cache.get(key)!;
+    };
+
+    const rows = [];
+    for (const r of requests) {
+      let employee = null;
+      let leaveLeft: number | null = null;
+      if (r.userId) {
+        const id = String(r.userId._id);
+        const balances = await balancesFor(id, Number(r.startDate.slice(0, 4)));
+        employee = { id, name: r.userId.name, email: r.userId.email, department: r.userId.department, balance: legacyBalance(balances) };
+        const line = balances.find((b) => b.code === r.leaveType);
+        leaveLeft = line && line.isPaid ? line.remaining : null;
+      }
+      rows.push({ ...leaveDto(r), employee, leaveLeft });
+    }
+    res.json({ requests: rows });
   }),
 );
 
@@ -202,19 +209,16 @@ router.patch(
     }
 
     if (status === 'approved') {
-      const key = balanceKey(leave.leaveType);
-      const deducted = await User.updateOne(
-        { _id: leave.userId, [`leaveBalance.${key}`]: { $gte: leave.totalDays } },
-        { $inc: { [`leaveBalance.${key}`]: -leave.totalDays } },
-      );
-      if (deducted.modifiedCount === 0) {
+      // Paid leave must still fit inside the yearly quota (this request already counts as approved here).
+      const bal = await getBalanceForType(leave.userId, leave.leaveType, Number(leave.startDate.slice(0, 4)));
+      if (bal && bal.isPaid && bal.remaining < 0) {
         await LeaveRequest.updateOne({ _id: leave._id }, { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedAt: 1 } });
-        throw new HttpError(400, `Employee has insufficient ${key} leave balance.`);
+        throw new HttpError(400, `Employee has insufficient ${bal.name} balance.`);
       }
 
       // Sync with attendance: mark working days in the range as On Leave (half days still expect a shorter shift).
       // "Working days" follow the calendar of the employee's own company.
-      if (leave.leaveType !== 'half_day') {
+      if (!leave.isHalfDay) {
         const owner = await User.findById(leave.userId, { companyId: 1 }).lean();
         const schedule = await getScheduleMap(leave.startDate, leave.endDate, owner?.companyId);
         const days = dateRange(leave.startDate, leave.endDate).filter((d) => schedule(d).isWorkingDay);

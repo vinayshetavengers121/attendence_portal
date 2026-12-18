@@ -1,19 +1,23 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { LeaveRequest, LeaveType } from '../models';
+import { LeaveRequest, LeaveTypeSetting } from '../models';
+import { getBalanceForType, getBalances, legacyBalance } from '../services/leave';
 import { CompanyScope, getScheduleMap } from '../services/schedule';
-import { dateRange, daysBetween } from '../utils/dates';
+import { dateRange, daysBetween, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
 
 const router = Router();
 router.use(requireAuth);
 
-export const balanceKey = (t: LeaveType): 'casual' | 'sick' | 'earned' => (t === 'half_day' ? 'casual' : t);
+/** Kept for the admin approval code until it moves to the new balances. */
+export const balanceKey = (t: string): 'casual' | 'sick' | 'earned' => (t === 'sick' || t === 'earned' ? t : 'casual');
 
 export const leaveDto = (l: {
   _id: unknown;
   leaveType: string;
+  isHalfDay?: boolean;
+  needsMedicalNote?: boolean;
   startDate: string;
   endDate: string;
   totalDays: number;
@@ -24,6 +28,8 @@ export const leaveDto = (l: {
 }) => ({
   id: String(l._id),
   leaveType: l.leaveType,
+  isHalfDay: l.isHalfDay === true,
+  needsMedicalNote: l.needsMedicalNote === true,
   startDate: l.startDate,
   endDate: l.endDate,
   totalDays: l.totalDays,
@@ -39,27 +45,43 @@ export async function countWorkingDays(start: string, end: string, companyId?: C
   return dateRange(start, end).filter((d) => schedule(d).isWorkingDay).length;
 }
 
+/** The leave types a person can choose from when applying. */
+router.get(
+  '/types',
+  asyncHandler(async (_req, res) => {
+    const types = await LeaveTypeSetting.find({ isActive: true }).sort({ _id: 1 }).lean();
+    res.json({
+      types: types.map((t) => ({
+        code: t.code,
+        name: t.name,
+        yearlyQuota: t.yearlyQuota,
+        isPaid: t.isPaid,
+        allowHalfDay: t.allowHalfDay,
+        medicalNoteAfterDays: t.medicalNoteAfterDays ?? null,
+      })),
+    });
+  }),
+);
+
 router.get(
   '/my',
   asyncHandler(async (req, res) => {
+    const year = z.coerce.number().int().min(2000).max(2100).default(Number(todayStr().slice(0, 4))).parse(req.query.year);
     const requests = await LeaveRequest.find({ userId: req.user!._id }).sort({ startDate: -1 }).lean();
-    const b = req.user!.leaveBalance;
-    res.json({ requests: requests.map(leaveDto), balance: { casual: b.casual, sick: b.sick, earned: b.earned } });
+    const balances = await getBalances(req.user!._id, year);
+    res.json({ year, requests: requests.map(leaveDto), balances, balance: legacyBalance(balances) });
   }),
 );
 
 const applySchema = z
   .object({
-    leaveType: z.enum(['casual', 'sick', 'earned', 'half_day']),
+    leaveType: z.string().trim().toLowerCase().min(1).max(40),
+    isHalfDay: z.boolean().optional(),
     startDate: zDate,
     endDate: zDate,
     reason: z.string().trim().min(3, 'Please give a short reason').max(500),
   })
   .refine((v) => v.endDate >= v.startDate, { message: 'End date must be on or after the start date', path: ['endDate'] })
-  .refine((v) => v.leaveType !== 'half_day' || v.startDate === v.endDate, {
-    message: 'A half day must be a single date',
-    path: ['endDate'],
-  })
   .refine((v) => daysBetween(v.startDate, v.endDate) <= 60, { message: 'Leave requests are limited to 60 days', path: ['endDate'] });
 
 router.post(
@@ -68,9 +90,18 @@ router.post(
     const user = req.user!;
     const input = applySchema.parse(req.body);
 
+    // The old screens send "half_day" as a type. It means a half day of casual leave.
+    const isHalfDay = input.isHalfDay === true || input.leaveType === 'half_day';
+    const code = input.leaveType === 'half_day' ? 'casual' : input.leaveType;
+
+    const type = await LeaveTypeSetting.findOne({ code });
+    if (!type || !type.isActive) throw new HttpError(400, 'This leave type is not available.');
+    if (isHalfDay && !type.allowHalfDay) throw new HttpError(400, `${type.name} cannot be taken as a half day.`);
+    if (isHalfDay && input.startDate !== input.endDate) throw new HttpError(400, 'A half day must be a single date.');
+
     const workingDays = await countWorkingDays(input.startDate, input.endDate, user.companyId);
     if (workingDays === 0) throw new HttpError(400, 'The selected dates contain no working days.');
-    const totalDays = input.leaveType === 'half_day' ? 0.5 : workingDays;
+    const totalDays = isHalfDay ? 0.5 : workingDays;
 
     const overlap = await LeaveRequest.exists({
       userId: user._id,
@@ -80,12 +111,26 @@ router.post(
     });
     if (overlap) throw new HttpError(409, 'You already have a pending or approved leave overlapping these dates.');
 
-    const key = balanceKey(input.leaveType);
-    if (user.leaveBalance[key] < totalDays) {
-      throw new HttpError(400, `Insufficient ${key} leave balance (${user.leaveBalance[key]} left, ${totalDays} requested).`);
+    // Paid leave is limited by the yearly quota. Unpaid leave has no limit.
+    if (type.isPaid) {
+      const bal = await getBalanceForType(user._id, code, Number(input.startDate.slice(0, 4)));
+      if (bal && bal.remaining < totalDays) {
+        throw new HttpError(400, `Not enough ${type.name} left (${bal.remaining} left, ${totalDays} requested).`);
+      }
     }
 
-    const created = await LeaveRequest.create({ ...input, userId: user._id, totalDays, status: 'pending' });
+    const needsMedicalNote = type.medicalNoteAfterDays != null && totalDays > type.medicalNoteAfterDays;
+    const created = await LeaveRequest.create({
+      userId: user._id,
+      leaveType: code,
+      isHalfDay,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      totalDays,
+      reason: input.reason,
+      needsMedicalNote,
+      status: 'pending',
+    });
     res.status(201).json({ request: leaveDto(created.toObject()) });
   }),
 );
