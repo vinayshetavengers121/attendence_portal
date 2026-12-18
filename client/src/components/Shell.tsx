@@ -16,6 +16,8 @@ const EMPLOYEE_NAV = [
   { href: '/dashboard', label: 'My Workspace', icon: LayoutDashboard },
   { href: '/leaves', label: 'Leaves', icon: CalendarCheck },
 ];
+// Shown only to people whose access level is above "employee" (team leader, manager, executive, CEO, HR).
+const TEAM_NAV = { href: '/team', label: 'My Team', icon: Users };
 const ADMIN_NAV = [
   { href: '/admin', label: 'Command Center', icon: ShieldCheck },
   { href: '/admin/people', label: 'People', icon: Users },
@@ -61,7 +63,8 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const allowed = user && (user.role === 'admin') === isAdminArea;
   if (loading || !user || !allowed) return <Spinner />;
 
-  const nav = user.role === 'admin' ? ADMIN_NAV : EMPLOYEE_NAV;
+  const hasTeamView = user.accessLevel !== 'employee';
+  const nav = user.role === 'admin' ? ADMIN_NAV : hasTeamView ? [...EMPLOYEE_NAV, TEAM_NAV] : EMPLOYEE_NAV;
 
   const sidebar = (
     <nav className="flex h-full flex-col bg-white">

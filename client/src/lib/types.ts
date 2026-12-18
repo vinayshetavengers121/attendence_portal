@@ -188,3 +188,5 @@ export interface DigestResponse {
     pendingLeaves: number;
   };
 }
+
+export type TeamAttendanceResponse = Omit<AdminAttendanceResponse, 'schedule'>;
