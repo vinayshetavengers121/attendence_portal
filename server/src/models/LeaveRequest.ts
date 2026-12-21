@@ -16,8 +16,12 @@ export interface ILeaveRequest {
   /** The leave type asks for a medical note for a request this long. The upload itself comes later. */
   needsMedicalNote: boolean;
   status: LeaveStatus;
+  /** The person this request is waiting for. null = no boss available, so executives / CEO / admin decide. */
+  approverId?: Types.ObjectId | null;
   reviewedBy?: Types.ObjectId;
   reviewedAt?: Date;
+  /** Optional note from the person who approved or rejected. */
+  decisionNote: string;
 }
 
 const schema = new Schema<ILeaveRequest>(
@@ -31,13 +35,16 @@ const schema = new Schema<ILeaveRequest>(
     reason: { type: String, required: true, trim: true },
     needsMedicalNote: { type: Boolean, default: false },
     status: { type: String, enum: ['pending', 'approved', 'rejected'], default: 'pending', required: true },
+    approverId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     reviewedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     reviewedAt: Date,
+    decisionNote: { type: String, default: '', trim: true, maxlength: 500 },
   },
   { timestamps: true },
 );
 
 schema.index({ userId: 1, startDate: 1 });
 schema.index({ status: 1 });
+schema.index({ approverId: 1, status: 1 });
 
 export const LeaveRequest = model<ILeaveRequest>('LeaveRequest', schema);

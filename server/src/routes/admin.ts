@@ -6,7 +6,8 @@ import { Attendance, DailyTaskLog, LeaveRequest, User, WorkSchedule } from '../m
 import { generateDigest } from '../services/ai';
 import { approvedLeaves, attendanceDto, deriveStatus, elapsedMinutes, leaveOn, targetFor } from '../services/attendance';
 import { buildDigestFacts } from '../services/digest';
-import { TypeBalance, getBalanceForType, getBalances, legacyBalance } from '../services/leave';
+import { TypeBalance, getBalances, legacyBalance } from '../services/leave';
+import { reviewLeave } from '../services/leaveReview';
 import { getSchedule, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, dow, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
@@ -194,47 +195,7 @@ router.patch(
   '/leaves/:id',
   asyncHandler(async (req, res) => {
     const { status } = z.object({ status: z.enum(['approved', 'rejected']) }).parse(req.body);
-    const id = req.params.id;
-    if (!isValidObjectId(id)) throw new HttpError(400, 'Invalid leave id');
-
-    // Atomically claim the request so two admins can't both action it.
-    const leave = await LeaveRequest.findOneAndUpdate(
-      { _id: id, status: 'pending' },
-      { $set: { status, reviewedBy: req.user!._id, reviewedAt: new Date() } },
-      { new: true },
-    );
-    if (!leave) {
-      const exists = await LeaveRequest.exists({ _id: id });
-      throw new HttpError(exists ? 409 : 404, exists ? 'This request has already been reviewed.' : 'Leave request not found');
-    }
-
-    if (status === 'approved') {
-      // Paid leave must still fit inside the yearly quota (this request already counts as approved here).
-      const bal = await getBalanceForType(leave.userId, leave.leaveType, Number(leave.startDate.slice(0, 4)));
-      if (bal && bal.isPaid && bal.remaining < 0) {
-        await LeaveRequest.updateOne({ _id: leave._id }, { $set: { status: 'pending' }, $unset: { reviewedBy: 1, reviewedAt: 1 } });
-        throw new HttpError(400, `Employee has insufficient ${bal.name} balance.`);
-      }
-
-      // Sync with attendance: mark working days in the range as On Leave (half days still expect a shorter shift).
-      // "Working days" follow the calendar of the employee's own company.
-      if (!leave.isHalfDay) {
-        const owner = await User.findById(leave.userId, { companyId: 1 }).lean();
-        const schedule = await getScheduleMap(leave.startDate, leave.endDate, owner?.companyId);
-        const days = dateRange(leave.startDate, leave.endDate).filter((d) => schedule(d).isWorkingDay);
-        if (days.length) {
-          await Attendance.bulkWrite(
-            days.map((date) => ({
-              updateOne: {
-                filter: { userId: leave.userId, date },
-                update: { $setOnInsert: { userId: leave.userId, date, status: 'on_leave', totalMinutes: 0 } },
-                upsert: true,
-              },
-            })),
-          );
-        }
-      }
-    }
+    const leave = await reviewLeave(req.params.id, status, req.user!);
     res.json({ request: leaveDto(leave.toObject()) });
   }),
 );

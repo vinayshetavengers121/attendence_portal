@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { LeaveRequest, LeaveTypeSetting } from '../models';
+import { findApprover } from '../services/approvals';
 import { getBalanceForType, getBalances, legacyBalance } from '../services/leave';
 import { CompanyScope, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, todayStr } from '../utils/dates';
@@ -10,14 +11,13 @@ import { HttpError, asyncHandler, zDate } from '../utils/http';
 const router = Router();
 router.use(requireAuth);
 
-/** Kept for the admin approval code until it moves to the new balances. */
-export const balanceKey = (t: string): 'casual' | 'sick' | 'earned' => (t === 'sick' || t === 'earned' ? t : 'casual');
-
 export const leaveDto = (l: {
   _id: unknown;
   leaveType: string;
   isHalfDay?: boolean;
   needsMedicalNote?: boolean;
+  approverId?: unknown;
+  decisionNote?: string;
   startDate: string;
   endDate: string;
   totalDays: number;
@@ -30,6 +30,8 @@ export const leaveDto = (l: {
   leaveType: l.leaveType,
   isHalfDay: l.isHalfDay === true,
   needsMedicalNote: l.needsMedicalNote === true,
+  approverId: l.approverId ? String(l.approverId) : null,
+  decisionNote: l.decisionNote ?? '',
   startDate: l.startDate,
   endDate: l.endDate,
   totalDays: l.totalDays,
@@ -129,6 +131,7 @@ router.post(
       totalDays,
       reason: input.reason,
       needsMedicalNote,
+      approverId: await findApprover(user, input.startDate),
       status: 'pending',
     });
     res.status(201).json({ request: leaveDto(created.toObject()) });
