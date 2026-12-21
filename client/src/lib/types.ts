@@ -88,7 +88,7 @@ export interface AttendanceDto {
   totalMinutes: number;
 }
 
-export type LeaveType = 'casual' | 'sick' | 'earned' | 'half_day';
+export type LeaveType = string;
 export type LeaveStatus = 'pending' | 'approved' | 'rejected';
 
 export interface TodayResponse {
@@ -98,7 +98,7 @@ export interface TodayResponse {
   status: DayStatus;
   schedule: DaySchedule;
   attendance: AttendanceDto | null;
-  leave: { leaveType: LeaveType; startDate: string; endDate: string } | null;
+  leave: { leaveType: LeaveType; isHalfDay?: boolean; startDate: string; endDate: string } | null;
   targetMinutes: number;
   hasTaskLog: boolean;
 }
@@ -137,6 +137,8 @@ export interface TaskLog {
 export interface LeaveRequestDto {
   id: string;
   leaveType: LeaveType;
+  isHalfDay: boolean;
+  needsMedicalNote: boolean;
   startDate: string;
   endDate: string;
   totalDays: number;
@@ -147,6 +149,7 @@ export interface LeaveRequestDto {
 }
 
 export interface AdminLeaveDto extends LeaveRequestDto {
+  leaveLeft: number | null;
   employee: { id: string; name: string; email: string; department: string; balance: LeaveBalance } | null;
 }
 
@@ -190,3 +193,24 @@ export interface DigestResponse {
 }
 
 export type TeamAttendanceResponse = Omit<AdminAttendanceResponse, 'schedule'>;
+
+export interface LeaveTypeBalance {
+  code: string;
+  name: string;
+  isPaid: boolean;
+  allowHalfDay: boolean;
+  medicalNoteAfterDays: number | null;
+  total: number;
+  used: number;
+  pending: number;
+  remaining: number;
+}
+
+export interface LeaveTypeOption {
+  code: string;
+  name: string;
+  yearlyQuota: number;
+  isPaid: boolean;
+  allowHalfDay: boolean;
+  medicalNoteAfterDays: number | null;
+}

@@ -93,7 +93,7 @@ export default function TimerCard({ today, busy, onCheckIn, onCheckOut }: Props)
             </p>
           )}
         </div>
-        {today.leave?.leaveType === 'half_day' && <p className="mt-3 text-xs text-blue-700">Half-day leave: today&apos;s target is reduced to {fmtHM(targetMinutes)}.</p>}
+                 {today.leave?.isHalfDay && <p className="mt-3 text-xs text-blue-700">Half-day leave: today&apos;s target is reduced to {fmtHM(targetMinutes)}.</p>}
       </div>
     </Card>
   );

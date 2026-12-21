@@ -55,3 +55,7 @@ export const LEAVE_LABEL: Record<string, string> = {
   earned: 'Earned Leave',
   half_day: 'Half Day',
 };
+
+/** The name of a leave type. Falls back to the code with spaces if the name is not known. */
+export const leaveLabel = (code: string, names?: Record<string, string>): string =>
+  names?.[code] ?? LEAVE_LABEL[code] ?? code.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());

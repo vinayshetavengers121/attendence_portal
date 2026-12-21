@@ -4,13 +4,12 @@ import { Check, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, LEAVE_TONE, PageTitle, Spinner, cn } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
-import { LEAVE_LABEL, fmtRange } from '@/lib/format';
+import { fmtRange, leaveLabel } from '@/lib/format';
 import type { AdminLeaveDto } from '@/lib/types';
-
-const balanceKey = (t: string) => (t === 'half_day' ? 'casual' : (t as 'casual' | 'sick' | 'earned'));
 
 export default function AdminLeavesPage() {
   const [all, setAll] = useState<AdminLeaveDto[] | null>(null);
+  const [names, setNames] = useState<Record<string, string>>({});
   const [tab, setTab] = useState<'pending' | 'all'>('pending');
   const [error, setError] = useState<string | null>(null);
   const [acting, setActing] = useState<string | null>(null);
@@ -28,6 +27,9 @@ export default function AdminLeavesPage() {
 
   useEffect(() => {
     void load();
+    api<{ leaveTypes: { code: string; name: string }[] }>('/admin/leave-types')
+      .then((r) => setNames(Object.fromEntries(r.leaveTypes.map((t) => [t.code, t.name]))))
+      .catch(() => undefined);
   }, [load]);
 
   async function review(id: string, status: 'approved' | 'rejected') {
@@ -48,7 +50,7 @@ export default function AdminLeavesPage() {
 
   return (
     <>
-      <PageTitle title="Leave Approvals" subtitle="Approving deducts from the employee's balance and marks those days as On Leave." />
+      <PageTitle title="Leave Approvals" subtitle="Approving marks those days as On Leave. Paid leave counts against the person's yearly quota." />
       <Card>
         <CardHeader
           title="Requests"
@@ -71,37 +73,36 @@ export default function AdminLeavesPage() {
           <Empty>{tab === 'pending' ? 'Nothing waiting for approval. 🎉' : 'No leave requests yet.'}</Empty>
         ) : (
           <ul className="divide-y divide-slate-100">
-            {shown.map((r) => {
-              const left = r.employee?.balance[balanceKey(r.leaveType)];
-              return (
-                <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium">{r.employee?.name ?? 'Deleted user'}</p>
-                      <Badge tone="blue">{LEAVE_LABEL[r.leaveType]}</Badge>
-                      <Badge tone={LEAVE_TONE[r.status]} dot>
-                        {r.status[0].toUpperCase() + r.status.slice(1)}
-                      </Badge>
-                    </div>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {fmtRange(r.startDate, r.endDate)} · {r.totalDays} day{r.totalDays === 1 ? '' : 's'}
-                      {r.status === 'pending' && left !== undefined && <span className="text-slate-400"> · {left} left in balance</span>}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-500">&ldquo;{r.reason}&rdquo;</p>
+            {shown.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="font-medium">{r.employee?.name ?? 'Deleted user'}</p>
+                    <Badge tone="blue">{leaveLabel(r.leaveType, names)}</Badge>
+                    {r.isHalfDay && <Badge tone="slate">Half day</Badge>}
+                    {r.needsMedicalNote && <Badge tone="amber">Medical note needed</Badge>}
+                    <Badge tone={LEAVE_TONE[r.status]} dot>
+                      {r.status[0].toUpperCase() + r.status.slice(1)}
+                    </Badge>
                   </div>
-                  {r.status === 'pending' && (
-                    <div className="flex gap-2">
-                      <Button variant="emerald" size="sm" loading={acting === r.id} disabled={acting !== null} onClick={() => review(r.id, 'approved')}>
-                        <Check className="h-4 w-4" /> Approve
-                      </Button>
-                      <Button variant="outline" size="sm" disabled={acting !== null} onClick={() => review(r.id, 'rejected')}>
-                        <X className="h-4 w-4" /> Reject
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              );
-            })}
+                  <p className="mt-1 text-sm text-slate-600">
+                    {fmtRange(r.startDate, r.endDate)} · {r.totalDays} day{r.totalDays === 1 ? '' : 's'}
+                    {r.status === 'pending' && r.leaveLeft !== null && <span className="text-slate-400"> · {r.leaveLeft} left after this request</span>}
+                  </p>
+                  <p className="mt-1 text-sm text-slate-500">&ldquo;{r.reason}&rdquo;</p>
+                </div>
+                {r.status === 'pending' && (
+                  <div className="flex gap-2">
+                    <Button variant="emerald" size="sm" loading={acting === r.id} disabled={acting !== null} onClick={() => review(r.id, 'approved')}>
+                      <Check className="h-4 w-4" /> Approve
+                    </Button>
+                    <Button variant="outline" size="sm" disabled={acting !== null} onClick={() => review(r.id, 'rejected')}>
+                      <X className="h-4 w-4" /> Reject
+                    </Button>
+                  </div>
+                )}
+              </li>
+            ))}
           </ul>
         )}
       </Card>
