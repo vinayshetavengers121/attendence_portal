@@ -214,3 +214,13 @@ export interface LeaveTypeOption {
   allowHalfDay: boolean;
   medicalNoteAfterDays: number | null;
 }
+
+export interface TeamLeaveDto extends LeaveRequestDto {
+  approverId: string | null;
+  decisionNote: string;
+  employee: { id: string; name: string; designation: string };
+  approverName: string | null;
+  canReview: boolean;
+  canEscalate: boolean;
+  leaveLeft: number | null;
+}

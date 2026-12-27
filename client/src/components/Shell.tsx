@@ -17,7 +17,10 @@ const EMPLOYEE_NAV = [
   { href: '/leaves', label: 'Leaves', icon: CalendarCheck },
 ];
 // Shown only to people whose access level is above "employee" (team leader, manager, executive, CEO, HR).
-const TEAM_NAV = { href: '/team', label: 'My Team', icon: Users };
+const TEAM_NAV = [
+  { href: '/team', label: 'My Team', icon: Users },
+  { href: '/team/leaves', label: 'Team Leaves', icon: ClipboardCheck },
+];
 const ADMIN_NAV = [
   { href: '/admin', label: 'Command Center', icon: ShieldCheck },
   { href: '/admin/people', label: 'People', icon: Users },
@@ -64,7 +67,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   if (loading || !user || !allowed) return <Spinner />;
 
   const hasTeamView = user.accessLevel !== 'employee';
-  const nav = user.role === 'admin' ? ADMIN_NAV : hasTeamView ? [...EMPLOYEE_NAV, TEAM_NAV] : EMPLOYEE_NAV;
+  const nav = user.role === 'admin' ? ADMIN_NAV : hasTeamView ? [...EMPLOYEE_NAV, ...TEAM_NAV] : EMPLOYEE_NAV;
 
   const sidebar = (
     <nav className="flex h-full flex-col bg-white">
@@ -76,7 +79,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </div>
       <ul className="flex-1 space-y-1 p-3">
         {nav.map(({ href, label, icon: Icon }) => {
-          const active = href === '/admin' ? pathname === '/admin' : pathname.startsWith(href);
+          const active = href === '/admin' || href === '/team' ? pathname === href : pathname.startsWith(href);
           return (
             <li key={href}>
               <Link
