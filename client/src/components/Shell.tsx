@@ -1,6 +1,6 @@
 'use client';
 
-import { CalendarCheck, CalendarDays, ClipboardCheck, LayoutDashboard, LogOut, Menu, ShieldCheck, Users, X } from 'lucide-react';
+import { CalendarCheck, CalendarDays, ClipboardCheck, LayoutDashboard, LogOut, Menu, Settings, ShieldCheck, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
@@ -26,6 +26,7 @@ const ADMIN_NAV = [
   { href: '/admin/people', label: 'People', icon: Users },
   { href: '/admin/calendar', label: 'Working Calendar', icon: CalendarDays },
   { href: '/admin/leaves', label: 'Leave Approvals', icon: ClipboardCheck },
+  { href: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 
 function StatusPill() {

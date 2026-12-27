@@ -11,6 +11,8 @@ export interface ILeaveTypeSetting {
   allowHalfDay: boolean;
   /** Do unused days roll over into next year? */
   carryForward: boolean;
+  /** Most days that can roll over into next year. null = all unused days. Only used when carryForward is on. */
+  carryForwardCap: number | null;
   /** Ask for a medical note when a request is longer than this many days. null = never. */
   medicalNoteAfterDays: number | null;
   isActive: boolean;
@@ -24,6 +26,7 @@ const schema = new Schema<ILeaveTypeSetting>(
     isPaid: { type: Boolean, default: true },
     allowHalfDay: { type: Boolean, default: true },
     carryForward: { type: Boolean, default: false },
+    carryForwardCap: { type: Number, default: null, min: 0, max: 366 },
     medicalNoteAfterDays: { type: Number, default: null, min: 1, max: 366 },
     isActive: { type: Boolean, default: true },
   },

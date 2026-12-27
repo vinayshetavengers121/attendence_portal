@@ -14,6 +14,8 @@ const sameName = (n: string) => new RegExp(`^${escapeRegex(n)}$`, 'i');
 const name = z.string().trim().min(1, 'Name is required').max(60);
 const yearlyQuota = z.number().min(0, 'Quota cannot be negative').max(366).multipleOf(0.5, 'Quota must be in steps of half a day');
 const medicalNoteAfterDays = z.number().int().min(1).max(366).nullable();
+// null = no cap, all unused days carry forward
+const carryForwardCap = z.number().min(0, 'Cap cannot be negative').max(366).multipleOf(0.5, 'Cap must be in steps of half a day').nullable();
 
 const createSchema = z.object({
   code: z
@@ -28,6 +30,7 @@ const createSchema = z.object({
   isPaid: z.boolean().default(true),
   allowHalfDay: z.boolean().default(true),
   carryForward: z.boolean().default(false),
+  carryForwardCap: carryForwardCap.default(null),
   medicalNoteAfterDays: medicalNoteAfterDays.default(null),
 });
 
@@ -39,6 +42,7 @@ const updateSchema = z
     isPaid: z.boolean(),
     allowHalfDay: z.boolean(),
     carryForward: z.boolean(),
+    carryForwardCap,
     medicalNoteAfterDays,
     isActive: z.boolean(),
   })
@@ -53,6 +57,7 @@ const dto = (t: {
   isPaid: boolean;
   allowHalfDay: boolean;
   carryForward: boolean;
+  carryForwardCap?: number | null;
   medicalNoteAfterDays?: number | null;
   isActive: boolean;
 }) => ({
@@ -63,6 +68,7 @@ const dto = (t: {
   isPaid: t.isPaid,
   allowHalfDay: t.allowHalfDay,
   carryForward: t.carryForward,
+  carryForwardCap: t.carryForwardCap ?? null,
   medicalNoteAfterDays: t.medicalNoteAfterDays ?? null,
   isActive: t.isActive,
 });
