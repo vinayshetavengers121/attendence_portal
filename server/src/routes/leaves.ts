@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
 import { LeaveRequest, LeaveTypeSetting } from '../models';
@@ -86,55 +87,109 @@ const applySchema = z
   .refine((v) => v.endDate >= v.startDate, { message: 'End date must be on or after the start date', path: ['endDate'] })
   .refine((v) => daysBetween(v.startDate, v.endDate) <= 60, { message: 'Leave requests are limited to 60 days', path: ['endDate'] });
 
+type ApplyInput = z.infer<typeof applySchema>;
+
+/**
+ * Checks a leave request and works out the saved fields.
+ * Used both when applying and when editing.
+ * When editing, `editing` is the old request: it is ignored in the overlap check,
+ * and its own pending days are not counted twice against the balance.
+ */
+async function prepareLeave(
+  user: NonNullable<Express.Request['user']>,
+  input: ApplyInput,
+  editing?: { _id: unknown; leaveType: string; startDate: string; totalDays: number },
+) {
+  // The old screens send "half_day" as a type. It means a half day of casual leave.
+  const isHalfDay = input.isHalfDay === true || input.leaveType === 'half_day';
+  const code = input.leaveType === 'half_day' ? 'casual' : input.leaveType;
+
+  const type = await LeaveTypeSetting.findOne({ code });
+  if (!type || !type.isActive) throw new HttpError(400, 'This leave type is not available.');
+  if (isHalfDay && !type.allowHalfDay) throw new HttpError(400, `${type.name} cannot be taken as a half day.`);
+  if (isHalfDay && input.startDate !== input.endDate) throw new HttpError(400, 'A half day must be a single date.');
+
+  const workingDays = await countWorkingDays(input.startDate, input.endDate, user.companyId);
+  if (workingDays === 0) throw new HttpError(400, 'The selected dates contain no working days.');
+  const totalDays = isHalfDay ? 0.5 : workingDays;
+
+  const overlap = await LeaveRequest.exists({
+    userId: user._id,
+    ...(editing ? { _id: { $ne: editing._id } } : {}),
+    status: { $in: ['pending', 'approved'] },
+    startDate: { $lte: input.endDate },
+    endDate: { $gte: input.startDate },
+  });
+  if (overlap) throw new HttpError(409, 'You already have a pending or approved leave overlapping these dates.');
+
+  // Paid leave is limited by the yearly quota. Unpaid leave has no limit.
+  if (type.isPaid) {
+    const year = Number(input.startDate.slice(0, 4));
+    const bal = await getBalanceForType(user._id, code, year);
+    if (bal) {
+      // The old version of this request is still counted as pending, so give its days back first.
+      const giveBack = editing && editing.leaveType === code && Number(editing.startDate.slice(0, 4)) === year ? editing.totalDays : 0;
+      const remaining = bal.remaining + giveBack;
+      if (remaining < totalDays) {
+        throw new HttpError(400, `Not enough ${type.name} left (${remaining} left, ${totalDays} requested).`);
+      }
+    }
+  }
+
+  const needsMedicalNote = type.medicalNoteAfterDays != null && totalDays > type.medicalNoteAfterDays;
+  return {
+    leaveType: code,
+    isHalfDay,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    totalDays,
+    reason: input.reason,
+    needsMedicalNote,
+    approverId: await findApprover(user, input.startDate),
+  };
+}
+
 router.post(
   '/',
   asyncHandler(async (req, res) => {
     const user = req.user!;
     const input = applySchema.parse(req.body);
-
-    // The old screens send "half_day" as a type. It means a half day of casual leave.
-    const isHalfDay = input.isHalfDay === true || input.leaveType === 'half_day';
-    const code = input.leaveType === 'half_day' ? 'casual' : input.leaveType;
-
-    const type = await LeaveTypeSetting.findOne({ code });
-    if (!type || !type.isActive) throw new HttpError(400, 'This leave type is not available.');
-    if (isHalfDay && !type.allowHalfDay) throw new HttpError(400, `${type.name} cannot be taken as a half day.`);
-    if (isHalfDay && input.startDate !== input.endDate) throw new HttpError(400, 'A half day must be a single date.');
-
-    const workingDays = await countWorkingDays(input.startDate, input.endDate, user.companyId);
-    if (workingDays === 0) throw new HttpError(400, 'The selected dates contain no working days.');
-    const totalDays = isHalfDay ? 0.5 : workingDays;
-
-    const overlap = await LeaveRequest.exists({
-      userId: user._id,
-      status: { $in: ['pending', 'approved'] },
-      startDate: { $lte: input.endDate },
-      endDate: { $gte: input.startDate },
-    });
-    if (overlap) throw new HttpError(409, 'You already have a pending or approved leave overlapping these dates.');
-
-    // Paid leave is limited by the yearly quota. Unpaid leave has no limit.
-    if (type.isPaid) {
-      const bal = await getBalanceForType(user._id, code, Number(input.startDate.slice(0, 4)));
-      if (bal && bal.remaining < totalDays) {
-        throw new HttpError(400, `Not enough ${type.name} left (${bal.remaining} left, ${totalDays} requested).`);
-      }
-    }
-
-    const needsMedicalNote = type.medicalNoteAfterDays != null && totalDays > type.medicalNoteAfterDays;
-    const created = await LeaveRequest.create({
-      userId: user._id,
-      leaveType: code,
-      isHalfDay,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      totalDays,
-      reason: input.reason,
-      needsMedicalNote,
-      approverId: await findApprover(user, input.startDate),
-      status: 'pending',
-    });
+    const fields = await prepareLeave(user, input);
+    const created = await LeaveRequest.create({ userId: user._id, ...fields, status: 'pending' });
     res.status(201).json({ request: leaveDto(created.toObject()) });
+  }),
+);
+
+/** Finds one of MY requests that is still pending (only those can be changed). */
+async function myPendingRequest(userId: unknown, id: string) {
+  if (!mongoose.isValidObjectId(id)) throw new HttpError(400, 'Invalid request id.');
+  const found = await LeaveRequest.findOne({ _id: id, userId });
+  if (!found) throw new HttpError(404, 'Leave request not found.');
+  if (found.status !== 'pending') throw new HttpError(409, 'Only a request that is still pending can be changed.');
+  return found;
+}
+
+/** Edit my own pending request (fix a typo, change dates or type). */
+router.patch(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const user = req.user!;
+    const found = await myPendingRequest(user._id, String(req.params.id));
+    const input = applySchema.parse(req.body);
+    const fields = await prepareLeave(user, input, found);
+    found.set(fields);
+    await found.save();
+    res.json({ request: leaveDto(found.toObject()) });
+  }),
+);
+
+/** Cancel my own pending request (it is removed). */
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const found = await myPendingRequest(req.user!._id, String(req.params.id));
+    await found.deleteOne();
+    res.json({ ok: true });
   }),
 );
 

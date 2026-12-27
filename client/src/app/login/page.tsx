@@ -1,6 +1,6 @@
 'use client';
 
-import { Clock, ShieldCheck, Sparkles, User as UserIcon } from 'lucide-react';
+import { Clock, Eye, EyeOff, ShieldCheck, Sparkles, User as UserIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useState } from 'react';
 import { Button, ErrorNote, Field, inputCls } from '@/components/ui';
@@ -17,6 +17,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState<'form' | 'employee' | 'admin' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -69,7 +70,25 @@ export default function LoginPage() {
               <input className={inputCls} type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@company.com" />
             </Field>
             <Field label="Password">
-              <input className={inputCls} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+              <div className="relative">
+                <input
+                  className={`${inputCls} pr-11`}
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-400 hover:text-slate-700"
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </Field>
             <ErrorNote message={error} />
             <Button type="submit" className="w-full" loading={busy === 'form'} disabled={busy !== null}>

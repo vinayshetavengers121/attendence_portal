@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Field, LEAVE_TONE, Modal, PageTitle, Spinner, inputCls } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
@@ -9,16 +9,19 @@ import type { LeaveRequestDto, LeaveTypeBalance, LeaveTypeOption } from '@/lib/t
 
 const BARS = ['bg-blue-500', 'bg-rose-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500'];
 
+type Row = LeaveRequestDto & { decisionNote?: string };
+
 export default function LeavesPage() {
-  const [requests, setRequests] = useState<LeaveRequestDto[] | null>(null);
+  const [requests, setRequests] = useState<Row[] | null>(null);
   const [balances, setBalances] = useState<LeaveTypeBalance[] | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const r = await api<{ year: number; requests: LeaveRequestDto[]; balances: LeaveTypeBalance[] }>('/leaves/my');
+      const r = await api<{ year: number; requests: Row[]; balances: LeaveTypeBalance[] }>('/leaves/my');
       setRequests(r.requests);
       setBalances(r.balances);
       setYear(r.year);
@@ -34,13 +37,28 @@ export default function LeavesPage() {
 
   const names = Object.fromEntries((balances ?? []).map((b) => [b.code, b.name]));
 
+  async function cancel(r: Row) {
+    if (!window.confirm('Cancel this leave request? It will be removed.')) return;
+    try {
+      await api(`/leaves/${r.id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }
+
   return (
     <>
       <PageTitle
         title="Leaves"
         subtitle={`Your balance${year ? ` for ${year}` : ''} and requests. Approved leave shows as “On Leave” in attendance.`}
         action={
-          <Button onClick={() => setOpen(true)}>
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setOpen(true);
+            }}
+          >
             <Plus className="h-4 w-4" /> Apply for leave
           </Button>
         }
@@ -97,6 +115,7 @@ export default function LeavesPage() {
                     <th className="px-5 py-3 font-medium">Days</th>
                     <th className="px-5 py-3 font-medium">Reason</th>
                     <th className="px-5 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 font-medium"></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -116,6 +135,25 @@ export default function LeavesPage() {
                         <Badge tone={LEAVE_TONE[r.status]} dot>
                           {r.status[0].toUpperCase() + r.status.slice(1)}
                         </Badge>
+                        {r.decisionNote && <p className="mt-1 max-w-[14rem] text-xs text-slate-500">Note: {r.decisionNote}</p>}
+                      </td>
+                      <td className="px-5 py-3 whitespace-nowrap text-right">
+                        {r.status === 'pending' && (
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                setEditing(r);
+                                setOpen(true);
+                              }}
+                            >
+                              <Pencil className="h-4 w-4" /> Edit
+                            </Button>
+                            <Button variant="outline" onClick={() => void cancel(r)}>
+                              <Trash2 className="h-4 w-4" /> Cancel
+                            </Button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
@@ -128,6 +166,7 @@ export default function LeavesPage() {
 
       <ApplyModal
         open={open}
+        editing={editing}
         onClose={() => setOpen(false)}
         onDone={() => {
           setOpen(false);
@@ -138,7 +177,7 @@ export default function LeavesPage() {
   );
 }
 
-function ApplyModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+function ApplyModal({ open, editing, onClose, onDone }: { open: boolean; editing: Row | null; onClose: () => void; onDone: () => void }) {
   const [types, setTypes] = useState<LeaveTypeOption[]>([]);
   const [leaveType, setLeaveType] = useState('');
   const [isHalfDay, setHalf] = useState(false);
@@ -148,15 +187,29 @@ function ApplyModal({ open, onClose, onDone }: { open: boolean; onClose: () => v
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Each time the box opens: fill it from the request being edited, or start empty.
   useEffect(() => {
     if (!open) return;
+    setError(null);
+    if (editing) {
+      setLeaveType(editing.leaveType);
+      setHalf(editing.isHalfDay === true);
+      setStart(editing.startDate);
+      setEnd(editing.endDate);
+      setReason(editing.reason);
+    } else {
+      setHalf(false);
+      setStart(companyToday());
+      setEnd(companyToday());
+      setReason('');
+    }
     api<{ types: LeaveTypeOption[] }>('/leaves/types')
       .then((r) => {
         setTypes(r.types);
         setLeaveType((cur) => (r.types.some((t) => t.code === cur) ? cur : (r.types[0]?.code ?? '')));
       })
       .catch((e) => setError(errMsg(e)));
-  }, [open]);
+  }, [open, editing]);
 
   const chosen = types.find((t) => t.code === leaveType);
   const half = isHalfDay && !!chosen?.allowHalfDay;
@@ -166,9 +219,9 @@ function ApplyModal({ open, onClose, onDone }: { open: boolean; onClose: () => v
     setBusy(true);
     setError(null);
     try {
-      await api('/leaves', { method: 'POST', body: { leaveType, isHalfDay: half, startDate, endDate: half ? startDate : endDate, reason } });
-      setReason('');
-      setHalf(false);
+      const body = { leaveType, isHalfDay: half, startDate, endDate: half ? startDate : endDate, reason };
+      if (editing) await api(`/leaves/${editing.id}`, { method: 'PATCH', body });
+      else await api('/leaves', { method: 'POST', body });
       onDone();
     } catch (err) {
       setError(errMsg(err));
@@ -178,7 +231,7 @@ function ApplyModal({ open, onClose, onDone }: { open: boolean; onClose: () => v
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Apply for leave">
+    <Modal open={open} onClose={onClose} title={editing ? 'Edit leave request' : 'Apply for leave'}>
       <form onSubmit={submit} className="space-y-4">
         <Field label="Leave type">
           <select className={inputCls} value={leaveType} onChange={(e) => setLeaveType(e.target.value)}>
@@ -221,10 +274,10 @@ function ApplyModal({ open, onClose, onDone }: { open: boolean; onClose: () => v
         <ErrorNote message={error} />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
+            Close
           </Button>
           <Button type="submit" loading={busy} disabled={!leaveType}>
-            Submit request
+            {editing ? 'Save changes' : 'Submit request'}
           </Button>
         </div>
       </form>
