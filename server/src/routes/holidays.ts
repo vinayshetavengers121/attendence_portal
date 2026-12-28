@@ -24,7 +24,7 @@ const bulkSchema = z.object({
   holidays: z.array(createSchema).min(1, 'Send at least one holiday').max(100, 'Send at most 100 holidays at a time'),
 });
 
-// The date and the company are not editable. To change them, deactivate the holiday and add a new one.
+// The date and the company are not editable. To change them, delete the holiday and add a new one.
 const updateSchema = z
   .object({ name, type, isActive: z.boolean() })
   .partial()
@@ -112,6 +112,18 @@ router.patch(
     const holiday = await Holiday.findByIdAndUpdate(id, { $set: patch }, { new: true, runValidators: true });
     if (!holiday) throw new HttpError(404, 'Holiday not found');
     res.json({ holiday: dto(holiday) });
+  }),
+);
+
+/** Delete a holiday completely (for example one added by mistake). */
+router.delete(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const id = req.params.id;
+    if (!isValidObjectId(id)) throw new HttpError(400, 'Invalid id');
+    const holiday = await Holiday.findByIdAndDelete(id);
+    if (!holiday) throw new HttpError(404, 'Holiday not found');
+    res.json({ ok: true });
   }),
 );
 

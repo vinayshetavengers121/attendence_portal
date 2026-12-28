@@ -1,9 +1,10 @@
 'use client';
 
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Card, CardHeader, Empty, ErrorNote, Field, Modal, PageTitle, Spinner, inputCls } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
+import { companyToday, fmtRange } from '@/lib/format';
 
 interface LeaveTypeRow {
   id: string;
@@ -17,6 +18,29 @@ interface LeaveTypeRow {
   medicalNoteAfterDays: number | null;
   isActive: boolean;
 }
+
+interface HolidayRow {
+  id: string;
+  date: string;
+  name: string;
+  type: string;
+  companyId: string | null;
+  isActive: boolean;
+}
+
+interface CompanyRow {
+  id: string;
+  name: string;
+  isActive: boolean;
+}
+
+const HOLIDAY_KINDS = [
+  { value: 'festival', label: 'Festival' },
+  { value: 'government', label: 'Government' },
+  { value: 'company', label: 'Company' },
+  { value: 'other', label: 'Other' },
+];
+const kindLabel = (v: string) => HOLIDAY_KINDS.find((k) => k.value === v)?.label ?? v;
 
 export default function SettingsPage() {
   const [types, setTypes] = useState<LeaveTypeRow[] | null>(null);
@@ -112,10 +136,7 @@ export default function SettingsPage() {
           )}
         </Card>
 
-        <Card className="p-5">
-          <p className="text-sm font-medium">Holiday calendar</p>
-          <p className="mt-1 text-sm text-slate-500">Festival, government and company holidays for each company will be managed here in the next part.</p>
-        </Card>
+        <HolidaysCard />
       </div>
 
       <LeaveTypeModal
@@ -130,6 +151,267 @@ export default function SettingsPage() {
     </>
   );
 }
+
+/* ------------------------------- Holidays ------------------------------- */
+
+function HolidaysCard() {
+  const thisYear = Number(companyToday().slice(0, 4));
+  const [year, setYear] = useState(thisYear);
+  const [holidays, setHolidays] = useState<HolidayRow[] | null>(null);
+  const [companies, setCompanies] = useState<CompanyRow[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<HolidayRow | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await api<{ holidays: HolidayRow[] }>(`/admin/holidays?year=${year}`);
+      setHolidays(r.holidays);
+      setError(null);
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }, [year]);
+
+  useEffect(() => {
+    setHolidays(null);
+    void load();
+  }, [load]);
+
+  useEffect(() => {
+    api<{ companies: CompanyRow[] }>('/admin/org')
+      .then((r) => setCompanies(r.companies))
+      .catch((e) => setError(errMsg(e)));
+  }, []);
+
+  const companyName = (id: string | null) => (id ? (companies.find((c) => c.id === id)?.name ?? 'Unknown company') : 'All companies');
+  const years = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
+
+  async function remove(h: HolidayRow) {
+    const ok = window.confirm(`Delete "${h.name}" on ${fmtRange(h.date, h.date)}?\n\nThis removes it completely. To keep a record instead, use Edit and switch it off.`);
+    if (!ok) return;
+    try {
+      await api(`/admin/holidays/${h.id}`, { method: 'DELETE' });
+      await load();
+    } catch (e) {
+      setError(errMsg(e));
+    }
+  }
+
+  return (
+    <>
+      <Card>
+        <CardHeader
+          title="Holiday calendar"
+          action={
+            <div className="flex items-center gap-2">
+              <select className={`${inputCls} w-auto`} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
+                {years.map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+              <Button
+                onClick={() => {
+                  setEditing(null);
+                  setOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Add holiday
+              </Button>
+            </div>
+          }
+        />
+        <div className="px-5 pb-2 text-sm text-slate-500">Festival, government and company holidays. A holiday for one company overrides a holiday for all companies on the same date.</div>
+        <div className="px-5">
+          <ErrorNote message={error} />
+        </div>
+        {!holidays ? (
+          !error && <Spinner />
+        ) : holidays.length === 0 ? (
+          <Empty>No holidays added for {year} yet.</Empty>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead className="border-b border-slate-100 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-5 py-3 font-medium">Date</th>
+                  <th className="px-5 py-3 font-medium">Holiday</th>
+                  <th className="px-5 py-3 font-medium">Type</th>
+                  <th className="px-5 py-3 font-medium">Applies to</th>
+                  <th className="px-5 py-3 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {holidays.map((h) => (
+                  <tr key={h.id} className={h.isActive ? '' : 'opacity-60'}>
+                    <td className="px-5 py-3 whitespace-nowrap">{fmtRange(h.date, h.date)}</td>
+                    <td className="px-5 py-3 font-medium">
+                      {h.name}
+                      {!h.isActive && (
+                        <span className="ml-2">
+                          <Badge tone="slate">Switched off</Badge>
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3">{kindLabel(h.type)}</td>
+                    <td className="px-5 py-3">{companyName(h.companyId)}</td>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <div className="flex justify-end gap-1">
+                        <Button
+                          variant="outline"
+                          onClick={() => {
+                            setEditing(h);
+                            setOpen(true);
+                          }}
+                        >
+                          <Pencil className="h-4 w-4" /> Edit
+                        </Button>
+                        <Button variant="outline" onClick={() => void remove(h)}>
+                          <Trash2 className="h-4 w-4" /> Delete
+                        </Button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <HolidayModal
+        open={open}
+        editing={editing}
+        companies={companies}
+        defaultYear={year}
+        companyName={companyName}
+        onClose={() => setOpen(false)}
+        onDone={(savedYear) => {
+          setOpen(false);
+          if (savedYear !== year) setYear(savedYear);
+          else void load();
+        }}
+      />
+    </>
+  );
+}
+
+function HolidayModal({
+  open,
+  editing,
+  companies,
+  defaultYear,
+  companyName,
+  onClose,
+  onDone,
+}: {
+  open: boolean;
+  editing: HolidayRow | null;
+  companies: CompanyRow[];
+  defaultYear: number;
+  companyName: (id: string | null) => string;
+  onClose: () => void;
+  onDone: (year: number) => void;
+}) {
+  const [date, setDate] = useState('');
+  const [name, setName] = useState('');
+  const [type, setType] = useState('festival');
+  const [companyId, setCompanyId] = useState('');
+  const [isActive, setActive] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setDate(editing?.date ?? `${defaultYear}-01-01`);
+    setName(editing?.name ?? '');
+    setType(editing?.type ?? 'festival');
+    setCompanyId(editing?.companyId ?? '');
+    setActive(editing?.isActive ?? true);
+  }, [open, editing, defaultYear]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      if (editing) {
+        await api(`/admin/holidays/${editing.id}`, { method: 'PATCH', body: { name, type, isActive } });
+        onDone(Number(editing.date.slice(0, 4)));
+      } else {
+        await api('/admin/holidays', { method: 'POST', body: { date, name, type, companyId: companyId || null } });
+        onDone(Number(date.slice(0, 4)));
+      }
+    } catch (err) {
+      setError(errMsg(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={onClose} title={editing ? `Edit ${editing.name}` : 'Add holiday'}>
+      <form onSubmit={submit} className="space-y-4">
+        {editing ? (
+          <p className="text-sm text-slate-600">
+            {fmtRange(editing.date, editing.date)} · {companyName(editing.companyId)}
+            <span className="block text-xs text-slate-400">To move a holiday to another date or company, delete this one and add a new one.</span>
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Date">
+              <input type="date" required className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
+            </Field>
+            <Field label="Applies to">
+              <select className={inputCls} value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
+                <option value="">All companies</option>
+                {companies
+                  .filter((c) => c.isActive)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          </div>
+        )}
+        <Field label="Holiday name">
+          <input className={inputCls} required maxLength={120} value={name} onChange={(e) => setName(e.target.value)} placeholder="Example: Republic Day" />
+        </Field>
+        <Field label="Type">
+          <select className={inputCls} value={type} onChange={(e) => setType(e.target.value)}>
+            {HOLIDAY_KINDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {editing && (
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={isActive} onChange={(e) => setActive(e.target.checked)} />
+            Active (untick to switch this holiday off)
+          </label>
+        )}
+        <ErrorNote message={error} />
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          <Button type="submit" loading={busy}>
+            {editing ? 'Save changes' : 'Add holiday'}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+/* ----------------------------- Leave types ----------------------------- */
 
 function LeaveTypeModal({ open, editing, onClose, onDone }: { open: boolean; editing: LeaveTypeRow | null; onClose: () => void; onDone: () => void }) {
   const [code, setCode] = useState('');
