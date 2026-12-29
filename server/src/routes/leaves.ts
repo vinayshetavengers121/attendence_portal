@@ -2,7 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth';
-import { LeaveRequest, LeaveTypeSetting } from '../models';
+import { LeaveRequest, LeaveTypeSetting, User } from '../models';
 import { findApprover } from '../services/approvals';
 import { getBalanceForType, getBalances, legacyBalance } from '../services/leave';
 import { CompanyScope, getScheduleMap } from '../services/schedule';
@@ -19,6 +19,7 @@ export const leaveDto = (l: {
   needsMedicalNote?: boolean;
   approverId?: unknown;
   decisionNote?: string;
+  reviewedByName?: string;
   startDate: string;
   endDate: string;
   totalDays: number;
@@ -33,6 +34,7 @@ export const leaveDto = (l: {
   needsMedicalNote: l.needsMedicalNote === true,
   approverId: l.approverId ? String(l.approverId) : null,
   decisionNote: l.decisionNote ?? '',
+  reviewedByName: l.reviewedByName ?? '',
   startDate: l.startDate,
   endDate: l.endDate,
   totalDays: l.totalDays,
@@ -71,8 +73,19 @@ router.get(
   asyncHandler(async (req, res) => {
     const year = z.coerce.number().int().min(2000).max(2100).default(Number(todayStr().slice(0, 4))).parse(req.query.year);
     const requests = await LeaveRequest.find({ userId: req.user!._id }).sort({ startDate: -1 }).lean();
+
+    // Look up the names of the people who decided these requests.
+    const reviewerIds = [...new Set(requests.filter((r) => r.reviewedBy).map((r) => String(r.reviewedBy)))];
+    const people = reviewerIds.length > 0 ? await User.find({ _id: { $in: reviewerIds } }).select('name').lean() : [];
+    const nameOf = new Map(people.map((p) => [String(p._id), p.name as string]));
+
     const balances = await getBalances(req.user!._id, year);
-    res.json({ year, requests: requests.map(leaveDto), balances, balance: legacyBalance(balances) });
+    res.json({
+      year,
+      requests: requests.map((r) => leaveDto({ ...r, reviewedByName: r.reviewedBy ? nameOf.get(String(r.reviewedBy)) : undefined })),
+      balances,
+      balance: legacyBalance(balances),
+    });
   }),
 );
 

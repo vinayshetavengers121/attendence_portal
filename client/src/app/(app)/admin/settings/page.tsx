@@ -42,11 +42,23 @@ const HOLIDAY_KINDS = [
 ];
 const kindLabel = (v: string) => HOLIDAY_KINDS.find((k) => k.value === v)?.label ?? v;
 
+/** A small tick box that shows or hides the switched-off rows. */
+function ShowOffToggle({ checked, onChange, count }: { checked: boolean; onChange: (v: boolean) => void; count: number }) {
+  if (count === 0 && !checked) return null;
+  return (
+    <label className="flex items-center gap-2 text-sm text-slate-600">
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      Show switched off ({count})
+    </label>
+  );
+}
+
 export default function SettingsPage() {
   const [types, setTypes] = useState<LeaveTypeRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LeaveTypeRow | null>(null);
+  const [showOff, setShowOff] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -61,6 +73,9 @@ export default function SettingsPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const offCount = (types ?? []).filter((t) => !t.isActive).length;
+  const shown = (types ?? []).filter((t) => showOff || t.isActive);
 
   return (
     <>
@@ -82,10 +97,10 @@ export default function SettingsPage() {
         <ErrorNote message={error} />
 
         <Card>
-          <CardHeader title="Leave types and carry-forward" />
+          <CardHeader title="Leave types and carry-forward" action={<ShowOffToggle checked={showOff} onChange={setShowOff} count={offCount} />} />
           {!types ? (
             !error && <Spinner />
-          ) : types.length === 0 ? (
+          ) : shown.length === 0 ? (
             <Empty>No leave types yet.</Empty>
           ) : (
             <div className="overflow-x-auto">
@@ -102,7 +117,7 @@ export default function SettingsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {types.map((t) => (
+                  {shown.map((t) => (
                     <tr key={t.id} className={t.isActive ? '' : 'opacity-60'}>
                       <td className="px-5 py-3 font-medium">
                         {t.name} <span className="ml-1 text-xs font-normal text-slate-400">{t.code}</span>
@@ -162,6 +177,7 @@ function HolidaysCard() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<HolidayRow | null>(null);
+  const [showOff, setShowOff] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -187,6 +203,9 @@ function HolidaysCard() {
   const companyName = (id: string | null) => (id ? (companies.find((c) => c.id === id)?.name ?? 'Unknown company') : 'All companies');
   const years = [thisYear - 1, thisYear, thisYear + 1, thisYear + 2];
 
+  const offCount = (holidays ?? []).filter((h) => !h.isActive).length;
+  const shown = (holidays ?? []).filter((h) => showOff || h.isActive);
+
   async function remove(h: HolidayRow) {
     const ok = window.confirm(`Delete "${h.name}" on ${fmtRange(h.date, h.date)}?\n\nThis removes it completely. To keep a record instead, use Edit and switch it off.`);
     if (!ok) return;
@@ -204,7 +223,8 @@ function HolidaysCard() {
         <CardHeader
           title="Holiday calendar"
           action={
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
+              <ShowOffToggle checked={showOff} onChange={setShowOff} count={offCount} />
               <select className={`${inputCls} w-auto`} value={year} onChange={(e) => setYear(Number(e.target.value))} aria-label="Year">
                 {years.map((y) => (
                   <option key={y} value={y}>
@@ -229,7 +249,7 @@ function HolidaysCard() {
         </div>
         {!holidays ? (
           !error && <Spinner />
-        ) : holidays.length === 0 ? (
+        ) : shown.length === 0 ? (
           <Empty>No holidays added for {year} yet.</Empty>
         ) : (
           <div className="overflow-x-auto">
@@ -244,7 +264,7 @@ function HolidaysCard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {holidays.map((h) => (
+                {shown.map((h) => (
                   <tr key={h.id} className={h.isActive ? '' : 'opacity-60'}>
                     <td className="px-5 py-3 whitespace-nowrap">{fmtRange(h.date, h.date)}</td>
                     <td className="px-5 py-3 font-medium">

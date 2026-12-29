@@ -9,7 +9,7 @@ import type { LeaveRequestDto, LeaveTypeBalance, LeaveTypeOption } from '@/lib/t
 
 const BARS = ['bg-blue-500', 'bg-rose-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500'];
 
-type Row = LeaveRequestDto & { decisionNote?: string };
+type Row = LeaveRequestDto & { decisionNote?: string; reviewedByName?: string };
 
 export default function LeavesPage() {
   const [requests, setRequests] = useState<Row[] | null>(null);
@@ -135,7 +135,8 @@ export default function LeavesPage() {
                         <Badge tone={LEAVE_TONE[r.status]} dot>
                           {r.status[0].toUpperCase() + r.status.slice(1)}
                         </Badge>
-                        {r.decisionNote && <p className="mt-1 max-w-[14rem] text-xs text-slate-500">Note: {r.decisionNote}</p>}
+                        {r.status !== 'pending' && r.reviewedByName && <p className="mt-1 text-xs text-slate-500">By {r.reviewedByName}</p>}
+                        {r.decisionNote && <p className="max-w-[14rem] text-xs text-slate-500">Note: {r.decisionNote}</p>}
                       </td>
                       <td className="px-5 py-3 whitespace-nowrap text-right">
                         {r.status === 'pending' && (
