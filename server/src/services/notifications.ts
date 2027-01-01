@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
+import { config } from '../config';
 import { Notification } from '../models';
+import { sendEmail } from './email';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -15,7 +17,7 @@ export function niceRange(start: string, end: string): string {
 }
 
 /**
- * Puts a message in someone's notification bell.
+ * Puts a message in someone's notification bell and emails it too.
  * Never throws: a problem with notifications must not break the leave request that caused it.
  */
 export async function notify(userId: unknown, n: { type: string; title: string; body?: string; link?: string }): Promise<void> {
@@ -31,4 +33,8 @@ export async function notify(userId: unknown, n: { type: string; title: string; 
   } catch (err) {
     console.error('[notify] could not save a notification', err);
   }
+
+  // Not awaited, so a slow mail server never slows down the app
+  const link = n.link ? `\n\nOpen: ${config.clientOrigin}${n.link}` : '';
+  void sendEmail(userId, n.title, `${n.title}\n${n.body ?? ''}${link}`);
 }

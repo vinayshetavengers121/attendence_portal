@@ -23,4 +23,11 @@ export const config = {
     baseURL: process.env.AI_BASE_URL || undefined,
     model: process.env.AI_MODEL || 'gpt-4o-mini',
   },
+  email: {
+    // Email stays off until both of these are set in server/.env
+    user: process.env.GMAIL_USER || '',
+    appPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, ''),
+    // While testing, every email goes to this address instead of the real person
+    testTo: process.env.EMAIL_TEST_TO || '',
+  },
 };
