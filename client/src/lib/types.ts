@@ -201,6 +201,7 @@ export interface LeaveTypeBalance {
   allowHalfDay: boolean;
   medicalNoteAfterDays: number | null;
   total: number;
+  carriedIn?: number;
   used: number;
   pending: number;
   remaining: number;
@@ -223,4 +224,19 @@ export interface TeamLeaveDto extends LeaveRequestDto {
   canReview: boolean;
   canEscalate: boolean;
   leaveLeft: number | null;
+}
+
+export interface NotificationDto {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string;
+  read: boolean;
+  createdAt: string | null;
+}
+
+export interface NotificationsResponse {
+  unread: number;
+  notifications: NotificationDto[];
 }

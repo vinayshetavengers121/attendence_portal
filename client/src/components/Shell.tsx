@@ -8,6 +8,7 @@ import { useAuth } from '@/context/AuthContext';
 import { api } from '@/lib/api';
 import { companyToday, fmtDateLong } from '@/lib/format';
 import type { TodayResponse } from '@/lib/types';
+import NotificationBell from './NotificationBell';
 import { Badge, Spinner, StatusBadge, cn } from './ui';
 
 export const ATTENDANCE_CHANGED = 'attendance:changed';
@@ -128,6 +129,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </div>
         <div className="flex items-center gap-2">
           {user.role === 'employee' && <StatusPill />}
+          <NotificationBell />
           <Badge tone={user.role === 'admin' ? 'blue' : 'slate'}>{user.role === 'admin' ? 'Admin' : 'Employee'}</Badge>
         </div>
       </header>

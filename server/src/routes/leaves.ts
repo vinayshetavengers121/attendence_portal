@@ -5,6 +5,7 @@ import { requireAuth } from '../middleware/auth';
 import { LeaveRequest, LeaveTypeSetting, User } from '../models';
 import { findApprover } from '../services/approvals';
 import { getBalanceForType, getBalances, legacyBalance } from '../services/leave';
+import { niceRange, notify } from '../services/notifications';
 import { CompanyScope, getScheduleMap } from '../services/schedule';
 import { dateRange, daysBetween, todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
@@ -169,6 +170,15 @@ router.post(
     const input = applySchema.parse(req.body);
     const fields = await prepareLeave(user, input);
     const created = await LeaveRequest.create({ userId: user._id, ...fields, status: 'pending' });
+
+    // Tell the boss who has to decide.
+    await notify(created.approverId, {
+      type: 'leave_applied',
+      title: `${user.name} applied for leave`,
+      body: `${niceRange(created.startDate, created.endDate)} · ${created.totalDays} day(s) · “${created.reason}”`,
+      link: '/team/leaves',
+    });
+
     res.status(201).json({ request: leaveDto(created.toObject()) });
   }),
 );
@@ -188,10 +198,22 @@ router.patch(
   asyncHandler(async (req, res) => {
     const user = req.user!;
     const found = await myPendingRequest(user._id, String(req.params.id));
+    const oldApprover = found.approverId ? String(found.approverId) : '';
     const input = applySchema.parse(req.body);
     const fields = await prepareLeave(user, input, found);
     found.set(fields);
     await found.save();
+
+    // If the request now goes to a different boss, that boss is told.
+    if (found.approverId && String(found.approverId) !== oldApprover) {
+      await notify(found.approverId, {
+        type: 'leave_applied',
+        title: `${user.name} applied for leave`,
+        body: `${niceRange(found.startDate, found.endDate)} · ${found.totalDays} day(s) · “${found.reason}”`,
+        link: '/team/leaves',
+      });
+    }
+
     res.json({ request: leaveDto(found.toObject()) });
   }),
 );

@@ -8,6 +8,7 @@ import { canReview, nextApproverAfter } from '../services/approvals';
 import { approvedLeaves, attendanceDto, deriveStatus, elapsedMinutes, leaveOn, targetFor } from '../services/attendance';
 import { TypeBalance, getBalances } from '../services/leave';
 import { reviewLeave } from '../services/leaveReview';
+import { niceRange, notify } from '../services/notifications';
 import { getSchedule } from '../services/schedule';
 import { todayStr } from '../utils/dates';
 import { HttpError, asyncHandler, zDate } from '../utils/http';
@@ -173,7 +174,7 @@ router.patch(
   }),
 );
 
-/** The person a request is waiting for can pass it to the next boss up. */
+/** The person a request is waiting for can pass it to the next boss up. The next boss is notified. */
 router.post(
   '/leaves/:id/escalate',
   asyncHandler(async (req, res) => {
@@ -190,6 +191,15 @@ router.post(
     if (!next) throw new HttpError(400, 'There is nobody above you to pass this request to.');
     leave.approverId = next;
     await leave.save();
+
+    const employee = await User.findById(leave.userId, { name: 1 }).lean();
+    await notify(next, {
+      type: 'leave_passed_on',
+      title: `${employee?.name ?? 'An employee'}'s leave needs your decision`,
+      body: `${niceRange(leave.startDate, leave.endDate)} · passed on by ${viewer.name}`,
+      link: '/team/leaves',
+    });
+
     res.json({ request: leaveDto(leave.toObject()) });
   }),
 );

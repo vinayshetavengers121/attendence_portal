@@ -4,12 +4,14 @@ import { dateRange } from '../utils/dates';
 import { HttpError } from '../utils/http';
 import { canReview } from './approvals';
 import { getBalanceForType } from './leave';
+import { niceRange, notify } from './notifications';
 import { getScheduleMap } from './schedule';
 
 /**
  * Approve or reject a leave request. Used by the admin screens and by managers.
  * Checks the reviewer is allowed, claims the request so two people cannot both decide it,
  * checks the yearly quota for paid leave, and marks the days as On Leave when approved.
+ * When the decision is saved, the employee gets a notification.
  */
 export async function reviewLeave(id: string, status: 'approved' | 'rejected', reviewer: HydratedDocument<IUser>, note = '') {
   if (!isValidObjectId(id)) throw new HttpError(400, 'Invalid leave id');
@@ -51,5 +53,14 @@ export async function reviewLeave(id: string, status: 'approved' | 'rejected', r
       }
     }
   }
+
+  // Tell the employee.
+  const noteText = leave.decisionNote ? ` · Note: ${leave.decisionNote}` : '';
+  await notify(leave.userId, {
+    type: status === 'approved' ? 'leave_approved' : 'leave_rejected',
+    title: status === 'approved' ? 'Your leave was approved' : 'Your leave was rejected',
+    body: `${niceRange(leave.startDate, leave.endDate)} · by ${reviewer.name}${noteText}`,
+    link: '/leaves',
+  });
   return leave;
 }

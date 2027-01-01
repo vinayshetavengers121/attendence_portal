@@ -14,3 +14,5 @@ export { LeaveTypeSetting } from './LeaveTypeSetting';
 export type { ILeaveTypeSetting } from './LeaveTypeSetting';
 export { Holiday } from './Holiday';
 export type { IHoliday, HolidayType } from './Holiday';
+export { Notification } from './Notification';
+export type { INotification } from './Notification';

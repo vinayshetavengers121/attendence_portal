@@ -8,6 +8,7 @@ import adminRoutes from './routes/admin';
 import attendanceRoutes from './routes/attendance';
 import authRoutes from './routes/auth';
 import leaveRoutes from './routes/leaves';
+import notificationRoutes from './routes/notifications';
 import taskRoutes from './routes/tasks';
 import teamRoutes from './routes/team';
 import { aiEnabled } from './services/ai';
@@ -24,6 +25,7 @@ export function createApp() {
   app.use('/api/attendance', attendanceRoutes);
   app.use('/api/tasks', taskRoutes);
   app.use('/api/leaves', leaveRoutes);
+  app.use('/api/notifications', notificationRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api/team', teamRoutes);
 
